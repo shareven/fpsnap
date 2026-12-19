@@ -1,14 +1,13 @@
 /**
- * 轻量更新器（与 md66 相同的方案）：对比 GitHub Release 最新版本号，下载对应平台安装包并打开安装。
+ * 轻量更新器：对比 GitHub Release 最新版本号，下载 Windows 安装包并打开安装。
  *
  * 不依赖 tauri-plugin-updater（需要 minisign 签名密钥和 CI 配合），直接走 GitHub
- * Releases API + webview fetch，下载到系统"下载"目录后用 opener 打开（macOS 挂载 DMG、
- * Windows 运行安装程序、Linux 打开所在目录）。
+ * Releases API + webview fetch，下载到系统"下载"目录后用 opener 运行安装程序。
  */
 import { getVersion } from "@tauri-apps/api/app";
 import { join, downloadDir } from "@tauri-apps/api/path";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 
 /** 仓库地址：发布 Release 后，更新检查从这里读取（与 Cargo.toml / README 保持同步） */
 export const APP_REPO = "https://github.com/shareven/fpsnap";
@@ -57,58 +56,13 @@ function isNewer(remote: string, current: string): boolean {
   return false;
 }
 
-function platform(): "macos" | "windows" | "linux" | "other" {
-  const ua = navigator.userAgent;
-  if (/Mac|iPhone|iPad/.test(ua)) return "macos";
-  if (/Windows/.test(ua)) return "windows";
-  if (/Linux|X11/.test(ua) && !/Android/.test(ua)) return "linux";
-  return "other";
-}
-
-function isArm(): boolean {
-  const plat = typeof navigator.platform === "string" ? navigator.platform : "";
-  return /aarch64|arm64|arm/i.test(navigator.userAgent + " " + plat);
-}
-
-/** 从 Release 资产中挑选当前平台的安装包 */
+/** 从 Release 资产中挑选 Windows 安装包（优先 NSIS .exe，其次 .msi） */
 function pickAsset(assets: GhAsset[]): GhAsset | null {
   const list = assets ?? [];
-  const arm = isArm();
-  switch (platform()) {
-    case "macos": {
-      const dmgs = list.filter((a) => /\.dmg$/i.test(a.name));
-      return (
-        dmgs.find((a) => /universal/i.test(a.name)) ??
-        (arm
-          ? dmgs.find((a) => /aarch64|arm64/i.test(a.name))
-          : dmgs.find((a) => /x86_64|x64/i.test(a.name))) ??
-        dmgs[0] ?? null
-      );
-    }
-    case "windows": {
-      const exe = list.filter((a) => /\.exe$/i.test(a.name));
-      const msi = list.filter((a) => /\.msi$/i.test(a.name));
-      const cands = exe.length > 0 ? exe : msi;
-      return (
-        (arm
-          ? cands.find((a) => /aarch64|arm64/i.test(a.name))
-          : cands.find((a) => /x64|x86_64/i.test(a.name))) ??
-        cands.find((a) => !/aarch64|arm64|x64|x86_64/i.test(a.name)) ??
-        cands[0] ?? null
-      );
-    }
-    case "linux": {
-      const appimages = list.filter((a) => /\.AppImage$/i.test(a.name));
-      return (
-        (arm
-          ? appimages.find((a) => /aarch64|arm64/i.test(a.name))
-          : appimages.find((a) => /x86_64|amd64/i.test(a.name))) ??
-        appimages[0] ?? null
-      );
-    }
-    default:
-      return null;
-  }
+  const exe = list.filter((a) => /\.exe$/i.test(a.name));
+  const msi = list.filter((a) => /\.msi$/i.test(a.name));
+  const cands = exe.length > 0 ? exe : msi;
+  return cands.find((a) => /x64|x86_64/i.test(a.name)) ?? cands[0] ?? null;
 }
 
 export interface UpdateState {
@@ -186,15 +140,8 @@ class Updater {
       const dest = await join(await downloadDir(), asset.name);
       await writeFile(dest, data);
       this.set({ phase: "available", progress: 100 });
-      if (platform() === "linux") {
-        // AppImage 下载后未必有执行权限，打开所在目录更稳妥
-        await revealItemInDir(dest);
-        this.set({}, "fallback");
-      } else {
-        // macOS 打开 DMG（挂载后拖入 Applications）；Windows 运行安装程序
-        await openPath(dest);
-        this.set({}, "opened");
-      }
+      await openPath(dest);
+      this.set({}, "opened");
     } catch {
       this.set({ phase: "available" });
       if (this.release) await openUrl(this.release.html_url);

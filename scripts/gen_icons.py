@@ -1,11 +1,9 @@
 """FPSnap 图标生成器：仪表盘风格（深色渐变底 + 绿色弧线 + 指针）
 
-用法: python3 gen_icons2.py <输出目录>
-额外产物: tray-template.png（macOS 菜单栏单色模板图标）
+用法: python3 gen_icons.py <输出目录>
 """
 import math
 import os
-import shutil
 import sys
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -28,7 +26,7 @@ def lerp(a, b, t):
 
 
 def squircle_mask(W, inset):
-    """超椭圆 (n=5) 近似 macOS 图标圆角矩形"""
+    """超椭圆 (n=5) 近似圆角矩形图标"""
     n = 5.0
     e = 2.0 / n
     a = W * (1 - 2 * inset) / 2
@@ -147,38 +145,9 @@ def make(size, inset=0.0):
     return bg.resize((size, size), Image.LANCZOS)
 
 
-def make_tray(size=44):
-    """macOS 菜单栏模板图标：黑色 + alpha，系统自动适配明暗模式"""
-    W = size * 8
-    cx, cy = W / 2, W * 0.5
-    r, lw = W * 0.34, W * 0.11
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    draw_arc(img, W, lambda f: (0, 0, 0, 255), lw, r, cx, cy, steps=360)
-    a = math.radians(START + SWEEP * VALUE)
-    dx, dy = math.cos(a), math.sin(a)
-    px, py = -dy, dx
-    L, hw, tail = r - lw * 0.5 - W * 0.06, W * 0.05, W * 0.1
-    poly = [(cx + dx * L, cy + dy * L),
-            (cx + px * hw, cy + py * hw),
-            (cx - dx * tail, cy - dy * tail),
-            (cx - px * hw, cy - py * hw)]
-    ImageDraw.Draw(img).polygon(poly, fill=(0, 0, 0, 255))
-    return img.resize((size, size), Image.LANCZOS)
-
-
 for n in (1024, 512, 256, 128, 32):
     make(n).save(os.path.join(OUT, f"{n}x{n}.png"))
 make(256).save(os.path.join(OUT, "128x128@2x.png"))
 make(512).save(os.path.join(OUT, "icon.png"))
-make_tray(44).save(os.path.join(OUT, "tray-template.png"))
-
-# .icns（macOS 图标按 HIG 四周留白 10%）
-iconset = os.path.join(OUT, "icon.iconset")
-os.makedirs(iconset, exist_ok=True)
-for n in (16, 32, 128, 256, 512):
-    make(n, 0.1).save(os.path.join(iconset, f"icon_{n}x{n}.png"))
-    make(n * 2, 0.1).save(os.path.join(iconset, f"icon_{n}x{n}@2x.png"))
-os.system(f'iconutil -c icns "{iconset}" -o "{os.path.join(OUT, "icon.icns")}"')
-shutil.rmtree(iconset)
 make(256).save(os.path.join(OUT, "icon.ico"), sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
 print("icons ok:", sorted(os.listdir(OUT)))

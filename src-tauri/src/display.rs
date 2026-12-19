@@ -1,38 +1,6 @@
-//! 获取主显示器刷新率。Tauri 的 `Monitor` 没有暴露刷新率，这里直接调用系统 API。
+//! 获取主显示器刷新率。Tauri 的 `Monitor` 没有暴露刷新率，这里直接调用 Win32 API。
 
-#[cfg(target_os = "macos")]
-fn platform_refresh_rate() -> Option<u32> {
-    use std::ffi::{c_double, c_void};
-
-    #[link(name = "CoreGraphics", kind = "framework")]
-    extern "C" {
-        fn CGMainDisplayID() -> u32;
-        fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
-        fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> c_double;
-    }
-
-    #[link(name = "CoreFoundation", kind = "framework")]
-    extern "C" {
-        fn CFRelease(cf: *mut c_void);
-    }
-
-    unsafe {
-        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
-        if mode.is_null() {
-            return None;
-        }
-        let hz = CGDisplayModeGetRefreshRate(mode);
-        CFRelease(mode);
-        if hz > 1.0 {
-            Some(hz.round() as u32)
-        } else {
-            None
-        }
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn platform_refresh_rate() -> Option<u32> {
+pub fn primary_refresh_rate() -> Option<u32> {
     #[repr(C)]
     struct DEVMODEW {
         dm_device_name: [u16; 32],
@@ -88,13 +56,4 @@ fn platform_refresh_rate() -> Option<u32> {
             None
         }
     }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform_refresh_rate() -> Option<u32> {
-    None
-}
-
-pub fn primary_refresh_rate() -> Option<u32> {
-    platform_refresh_rate()
 }

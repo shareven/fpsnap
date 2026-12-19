@@ -10,15 +10,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            args: "--target universal-apple-darwin"
-          - platform: windows-latest
-            args: ""
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -31,14 +23,14 @@ jobs:
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
 
       - run: pnpm install --frozen-lockfile
+
+      - run: node scripts/fetch-presentmon.mjs
 
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -52,8 +44,6 @@ jobs:
             ## 下载
             | 系统 | 文件 |
             | --- | --- |
-            | macOS（Apple Silicon / Intel） | `*_universal.dmg` |
-            | Windows | `*_x64-setup.exe` 或 `.msi` |
+            | Windows 10/11 (x64) | `*_x64-setup.exe`（推荐）或 `.msi` |
 
-            > macOS：应用未经过 Apple 公证，首次打开请右键安装包内的 FPSnap → 「打开」，或在「系统设置 → 隐私与安全性」中选择「仍要打开」。
-          args: ${{ matrix.args }}
+            > 启动时若弹出用户账户控制（UAC），请点击「是」以授予读取真实游戏帧率所需的权限。

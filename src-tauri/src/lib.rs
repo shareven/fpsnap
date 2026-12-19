@@ -1,7 +1,8 @@
 mod config;
 mod display;
-mod fps;
+mod fps_win;
 mod metrics;
+mod win_autostart;
 
 use std::{
     path::Path,
@@ -15,7 +16,6 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, State, WindowEvent,
 };
-use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 
 use config::Config;
 use metrics::{Collector, Metrics};
@@ -25,14 +25,11 @@ const AUTOSTART_ARG: &str = "--autostart";
 pub struct AppState {
     pub cfg: Mutex<Config>,
     pub edit_mode: Mutex<bool>,
-    pub native_fps: bool,
 }
 
 #[derive(serde::Serialize)]
 struct AppInfo {
     version: &'static str,
-    /// true 表示由 Rust 侧原生测量 FPS 并通过 `fps` 事件推送
-    native_fps: bool,
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -52,10 +49,9 @@ fn get_overlay_visible(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
-fn get_app_info(state: State<'_, AppState>) -> AppInfo {
+fn get_app_info() -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION"),
-        native_fps: state.native_fps,
     }
 }
 
@@ -75,7 +71,7 @@ fn set_config<R: Runtime>(app: tauri::AppHandle<R>, state: State<'_, AppState>, 
     let editing = *state.edit_mode.lock().map_err(|e| e.to_string())?;
     apply_overlay(&app, &cfg, editing, false).map_err(|e| e.to_string())?;
     if prev_autostart != cfg.autostart {
-        sync_autostart(&app, cfg.autostart)?;
+        sync_autostart(cfg.autostart)?;
     }
     persist(&app, &cfg)?;
     let _ = app.emit("config-changed", cfg);
@@ -138,13 +134,8 @@ fn persist<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config) -> Result<()> {
     cfg.save(&dir)
 }
 
-fn sync_autostart<R: Runtime>(app: &tauri::AppHandle<R>, enable: bool) -> Result<()> {
-    let mgr = app.autolaunch();
-    if enable {
-        mgr.enable().map_err(|e| e.to_string())
-    } else {
-        mgr.disable().map_err(|e| e.to_string())
-    }
+fn sync_autostart(enable: bool) -> Result<()> {
+    win_autostart::set(enable)
 }
 
 /// 把配置应用到悬浮窗窗口（位置 / 大小 / 置顶 / 鼠标穿透）。
@@ -155,7 +146,7 @@ fn apply_overlay<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config, editing: b
     };
     let scale = w.scale_factor().unwrap_or(1.0);
 
-    // 先改尺寸再定位：macOS 调整尺寸时固定的是左下角，若后改尺寸顶边会偏移
+    // 先改尺寸再定位，避免尺寸变化影响最终位置
     let need_resize = force
         || w.outer_size().map(|s| {
             let l = s.to_logical::<f64>(scale);
@@ -208,26 +199,6 @@ fn show_main<R: Runtime>(app: &tauri::AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     }
-    #[cfg(target_os = "macos")]
-    activate_app(app);
-}
-
-/// 菜单栏应用（Accessory）不会自动激活；打开设置时切回常规策略并显式激活，窗口才能获得键盘焦点
-#[cfg(target_os = "macos")]
-fn activate_app<R: Runtime>(app: &tauri::AppHandle<R>) {
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-    let _ = app.run_on_main_thread(|| unsafe {
-        use objc2::MainThreadMarker;
-        use objc2_app_kit::NSApplication;
-        let mtm = MainThreadMarker::new_unchecked();
-        #[allow(deprecated)]
-        NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    });
-}
-
-#[cfg(target_os = "macos")]
-fn set_menu_bar_only<R: Runtime>(app: &tauri::AppHandle<R>) {
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }
 
 fn toggle_overlay<R: Runtime>(app: &tauri::AppHandle<R>) {
@@ -277,13 +248,6 @@ fn build_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
             }
         });
 
-    // macOS 菜单栏使用单色模板图标，随系统明暗模式自动变色
-    #[cfg(target_os = "macos")]
-    match tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png")) {
-        Ok(icon) => builder = builder.icon(icon).icon_as_template(true),
-        Err(e) => eprintln!("加载托盘图标失败: {e}"),
-    }
-    #[cfg(not(target_os = "macos"))]
     match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
         Ok(icon) => builder = builder.icon(icon),
         Err(e) => eprintln!("加载托盘图标失败: {e}"),
@@ -324,54 +288,29 @@ fn spawn_metrics_collector<R: Runtime>(app: tauri::AppHandle<R>) {
     });
 }
 
-/// 原生帧率：每 500ms 推送一次最近 1 秒内的平均帧率
-fn spawn_fps_broadcaster<R: Runtime>(app: tauri::AppHandle<R>) {
-    use std::collections::VecDeque;
-    use std::time::Instant;
-
-    thread::spawn(move || {
-        let mut samples: VecDeque<(Instant, u64)> = VecDeque::new();
-        samples.push_back((Instant::now(), fps::frames()));
-        loop {
-            thread::sleep(Duration::from_millis(500));
-            let now = Instant::now();
-            samples.push_back((now, fps::frames()));
-            while samples.len() > 2 && now.duration_since(samples[0].0).as_secs_f64() > 1.0 {
-                samples.pop_front();
-            }
-            let (t0, f0) = samples[0];
-            let secs = now.duration_since(t0).as_secs_f64();
-            if secs > 0.2 {
-                let hz = (fps::frames().saturating_sub(f0)) as f64 / secs;
-                let _ = app.emit("fps", hz);
-            }
-        }
-    });
-}
-
 fn is_autostart_launch() -> bool {
     std::env::args().any(|a| a == AUTOSTART_ARG)
 }
 
 // ---------------- 入口 ----------------
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 尽早启动原生帧率计数（仅 macOS），供 webview 前端决定帧率来源
-    let native_fps = fps::start();
+    // 读取真实游戏帧率需要 ETW 权限：未提权时请求以管理员身份重新启动自身。
+    // 开机自启由任务计划程序以最高权限拉起，已是管理员，不会再次触发。
+    if !std::env::args().any(|a| a == "--elevated")
+        && !fps_win::is_elevated()
+        && fps_win::relaunch_elevated()
+    {
+        std::process::exit(0);
+    }
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![AUTOSTART_ARG]),
-        ))
         .manage(AppState {
             cfg: Mutex::new(Config::default()),
             edit_mode: Mutex::new(false),
-            native_fps,
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
@@ -383,24 +322,26 @@ pub fn run() {
             set_overlay_visible
         ])
         .setup(|app| {
-            #[cfg(target_os = "macos")]
-            {
-                // 自启动时直接以菜单栏应用运行（无 Dock 图标）；手动启动时保留常规策略，
-                // 系统会激活应用并让设置窗口获得焦点，关闭设置窗口后再切换为菜单栏应用
-                if is_autostart_launch() {
-                    set_menu_bar_only(app.handle());
-                }
-            }
-
             let handle = app.handle().clone();
             let dir = config_dir(&handle)?;
             let path: &Path = dir.as_path();
             let mut cfg = Config::load(path);
 
-            // 以系统的真实自启状态为准（用户可能手动删除了登录项）
-            if let Ok(real) = handle.autolaunch().is_enabled() {
+            // 以系统的真实自启状态为准（用户可能手动删除了计划任务）
+            let task_enabled = win_autostart::is_enabled();
+            let legacy_enabled = win_autostart::legacy_run_enabled();
+            if task_enabled == Some(true) {
+                cfg.autostart = true;
+                if legacy_enabled {
+                    win_autostart::clear_legacy_run();
+                }
+            } else if legacy_enabled && fps_win::is_elevated() && win_autostart::set(true).is_ok() {
+                // 迁移旧版本的注册表启动项到提权计划任务
+                cfg.autostart = win_autostart::is_enabled().unwrap_or(true);
+            } else if let Some(real) = task_enabled {
                 cfg.autostart = real;
             }
+
             if cfg.x < 0 || cfg.y < 0 {
                 place_top_center(&handle, &mut cfg);
             }
@@ -417,9 +358,7 @@ pub fn run() {
             *app.state::<AppState>().cfg.lock().map_err(|e| e.to_string())? = cfg;
             build_tray(&handle)?;
             spawn_metrics_collector(handle.clone());
-            if app.state::<AppState>().native_fps {
-                spawn_fps_broadcaster(handle.clone());
-            }
+            fps_win::spawn(handle.clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -428,8 +367,6 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
-                    #[cfg(target_os = "macos")]
-                    set_menu_bar_only(window.app_handle());
                 }
             }
         });

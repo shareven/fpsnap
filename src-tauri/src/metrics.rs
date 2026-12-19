@@ -5,10 +5,6 @@ use sysinfo::{CpuRefreshKind, Gpu, Gpus, MemoryRefreshKind, RefreshKind, System}
 pub struct GpuStat {
     pub name: String,
     pub usage: f32,
-    pub vram_used: u64,
-    pub vram_total: u64,
-    /// 统一内存架构（如 Apple Silicon）：GPU 与系统共享内存，无法单独统计显存
-    pub unified: bool,
 }
 
 /// 推送给前端的一帧监控数据
@@ -89,13 +85,8 @@ fn gpu_stat(g: &Gpu) -> GpuStat {
         (None, Some(m)) => m.to_string(),
         (None, None) => "GPU".to_string(),
     };
-    let vram_used = g.used_memory().unwrap_or(0);
-    let vram_total = g.total_memory().unwrap_or(0);
     GpuStat {
         name,
         usage: g.usage().unwrap_or(0.0),
-        vram_used,
-        vram_total,
-        unified: vram_total == 0,
     }
 }

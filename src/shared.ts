@@ -32,10 +32,6 @@ export interface Config {
 export interface GpuStat {
   name: string;
   usage: number;
-  vram_used: number;
-  vram_total: number;
-  /** 统一内存架构（如 Apple Silicon），显存与系统内存共享 */
-  unified: boolean;
 }
 
 export interface Metrics {
@@ -55,20 +51,19 @@ export interface Row {
   value: string;
 }
 
-export const ITEM_ORDER = ["fps", "frametime", "cpu", "ram", "gpu", "vram", "resolution"];
+export const ITEM_ORDER = ["fps", "frametime", "cpu", "ram", "gpu", "resolution"];
 
 export const ITEM_DEFS: Record<string, { label: string; desc: string }> = {
-  fps: { label: "FPS", desc: "渲染帧率" },
+  fps: { label: "FPS", desc: "游戏实际渲染帧率" },
   frametime: { label: "帧时间", desc: "每帧平均耗时 (ms)" },
   cpu: { label: "CPU", desc: "处理器占用率" },
   ram: { label: "内存", desc: "物理内存 已用 / 总量" },
   gpu: { label: "GPU", desc: "显卡占用率" },
-  vram: { label: "显存", desc: "显存 已用 / 总量" },
   resolution: { label: "分辨率", desc: "显示器分辨率与刷新率" },
 };
 
 export const DEFAULT_CONFIG: Config = {
-  items: ["fps", "cpu", "ram", "gpu", "vram", "resolution"],
+  items: ["fps", "cpu", "ram", "gpu", "resolution"],
   x: -1,
   y: -1,
   width: 520,
@@ -152,21 +147,6 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
       case "gpu":
         if (gpu) value = Math.round(gpu.usage) + "%";
         break;
-      case "vram":
-        if (gpu) {
-          if (gpu.unified) {
-            const total = m ? m.mem_total : 0;
-            value = simple ? `共享 ${formatBytesCompact(total)}` : `统一内存 ${formatBytes(total)}`;
-          } else {
-            value =
-              gpu.vram_total > 0
-                ? simple
-                  ? `${formatBytesCompact(gpu.vram_used)}/${formatBytesCompact(gpu.vram_total)}`
-                  : `${formatBytes(gpu.vram_used)} / ${formatBytes(gpu.vram_total)}`
-                : "N/A";
-          }
-        }
-        break;
       case "resolution":
         if (m) {
           value = simple ? `${m.res_w}×${m.res_h}${m.refresh ? `@${m.refresh}Hz` : ""}` : `${m.res_w}×${m.res_h}${m.refresh ? ` @ ${m.refresh}Hz` : ""}`;
@@ -175,7 +155,7 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
     }
     // 简单模式：短标签；帧时间与分辨率靠单位 / 格式即可辨认，不再加文字
     if (simple) {
-      label = { fps: "FPS", frametime: "", cpu: "CPU", ram: "RAM", gpu: "GPU", vram: "VRAM", resolution: "" }[key] ?? label;
+      label = { fps: "FPS", frametime: "", cpu: "CPU", ram: "RAM", gpu: "GPU", resolution: "" }[key] ?? label;
     } else if (key === "fps") {
       label = "帧率";
     } else if (key === "cpu") {
@@ -188,41 +168,9 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
   return rows;
 }
 
-/** 用 requestAnimationFrame 统计帧率，每 ~500ms 回调一次 */
-function startFpsMeter(onUpdate: (fps: number, frameMs: number) => void): void {
-  let frames = 0;
-  let last = performance.now();
-  let prev = last;
-  const deltas: number[] = [];
-  const loop = (t: number) => {
-    frames++;
-    const d = t - prev;
-    prev = t;
-    if (d > 0 && d < 1000) deltas.push(d);
-    if (t - last >= 500) {
-      const fps = (frames * 1000) / (t - last);
-      const ms = deltas.length ? deltas.reduce((a, b) => a + b, 0) / deltas.length : 0;
-      frames = 0;
-      deltas.length = 0;
-      last = t;
-      onUpdate(fps, ms);
-    }
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
-}
-
-/**
- * 启动帧率来源。
- * `native` 为 true 时监听 Rust 推送的 `fps` 事件（macOS 的 WKWebView 会把 rAF 锁在 60Hz），
- * 否则使用 webview 自身的 requestAnimationFrame。
- */
-export function startFpsSource(native: boolean, onUpdate: (fps: number, frameMs: number) => void): void {
-  if (native) {
-    listen<number>("fps", (e) => onUpdate(e.payload, e.payload > 0 ? 1000 / e.payload : 0));
-  } else {
-    startFpsMeter(onUpdate);
-  }
+/** 监听 Rust 端推送的真实游戏帧率（PresentMon / ETW） */
+export function startFpsSource(onUpdate: (fps: number, frameMs: number) => void): void {
+  listen<number>("fps", (e) => onUpdate(e.payload, e.payload > 0 ? 1000 / e.payload : 0));
 }
 
 export function overlayStyleVars(cfg: Config): Record<string, string> {

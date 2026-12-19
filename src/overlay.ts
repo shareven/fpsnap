@@ -93,13 +93,11 @@ listen<Metrics>("metrics", (e) => {
 });
 listen<boolean>("edit-mode", (e) => setEditing(e.payload));
 
-invoke<{ native_fps: boolean }>("get_app_info").then((info) =>
-  startFpsSource(info.native_fps, (f, ms) => {
-    fps = f;
-    frameMs = ms;
-    render();
-  }),
-);
+startFpsSource((f, ms) => {
+  fps = f;
+  frameMs = ms;
+  render();
+});
 
 // ---- 编辑模式下的拖动 / 缩放 ----
 panel.addEventListener("mousedown", (e) => {

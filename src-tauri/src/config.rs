@@ -30,7 +30,7 @@ pub struct Config {
     pub interval_ms: u64,
 }
 
-pub const KNOWN_ITEMS: [&str; 7] = ["fps", "frametime", "cpu", "ram", "gpu", "vram", "resolution"];
+pub const KNOWN_ITEMS: [&str; 6] = ["fps", "frametime", "cpu", "ram", "gpu", "resolution"];
 
 impl Default for Config {
     fn default() -> Self {
@@ -40,7 +40,6 @@ impl Default for Config {
                 "cpu".into(),
                 "ram".into(),
                 "gpu".into(),
-                "vram".into(),
                 "resolution".into(),
             ],
             x: -1,

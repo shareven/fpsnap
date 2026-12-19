@@ -4,7 +4,7 @@
   --bg: rgba(0, 0, 0, 0.55);
   --radius: 8px;
   --padding: 10px;
-  font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, "Courier New", monospace;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
 }
 
 html,
@@ -133,7 +133,7 @@ body.editing #hint {
   transform: translateX(-50%);
   background: rgba(17, 24, 39, 0.9);
   color: #e5e7eb;
-  font: 12px/1 system-ui, -apple-system, sans-serif;
+  font: 12px/1 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   padding: 8px 12px;
   border-radius: 999px;
   white-space: nowrap;

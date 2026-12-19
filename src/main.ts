@@ -279,12 +279,12 @@ scheduleUpdateCheck();
 Promise.all([
   invoke<Config>("get_config"),
   invoke<boolean>("get_overlay_visible"),
-  invoke<{ version: string; native_fps: boolean }>("get_app_info"),
+  invoke<{ version: string }>("get_app_info"),
 ]).then(([c, visible, info]) => {
   cfg = c;
   overlayVisible = visible;
   $("#about").textContent = `FPSnap v${info.version} · MIT License · Tauri 2`;
-  startFpsSource(info.native_fps, (f, ms) => {
+  startFpsSource((f, ms) => {
     fps = f;
     frameMs = ms;
     updatePreview();

@@ -25,6 +25,7 @@ dist-ssr
 # Tauri
 src-tauri/target
 src-tauri/gen/schemas
+src-tauri/binaries
 
 # Trae 工具产物
 .trae-html-share-packages/

@@ -20,7 +20,7 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 
 #app {
@@ -263,7 +263,7 @@ main {
   background: var(--bg);
   border-radius: var(--radius);
   color: var(--color);
-  font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, "Courier New", monospace;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
   font-size: var(--font-size);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
