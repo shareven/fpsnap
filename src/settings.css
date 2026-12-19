@@ -331,6 +331,10 @@ main {
   color: #f87171;
 }
 
+.preview .vals {
+  white-space: nowrap;
+}
+
 .muted {
   margin: 12px 0 0;
   color: var(--muted);

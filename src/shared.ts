@@ -58,6 +58,8 @@ export interface Row {
   label: string;
   value: string;
   level: Level;
+  /** 有分段时按段各自着色（如 GPU 占用率 + 显卡温度），此时 `level` 仅作兜底 */
+  parts?: { text: string; level: Level }[];
 }
 
 export const ITEM_ORDER = ["fps", "frametime", "cpu", "ram", "gpu", "vram", "gputemp", "resolution"];
@@ -114,10 +116,14 @@ function formatBytesCompact(bytes: number): string {
 /** 悬浮窗与设置页预览共用的监控项结构 */
 export function itemHtml(rows: Row[]): string {
   return rows
-    .map(
-      (r) =>
-        `<div class="item">${r.label ? `<span class="k">${r.label}</span>` : ""}<span class="v ${r.level}">${r.value}</span></div>`,
-    )
+    .map((r) => {
+      const label = r.label ? `<span class="k">${r.label}</span>` : "";
+      // 分段值：每段一个 span 各自着色，整体包一层避免被 .item 的 gap 拆开
+      const value = r.parts?.length
+        ? `<span class="vals">${r.parts.map((p) => `<span class="v ${p.level}">${p.text}</span>`).join("")}</span>`
+        : `<span class="v ${r.level}">${r.value}</span>`;
+      return `<div class="item">${label}${value}</div>`;
+    })
     .join("");
 }
 
@@ -150,12 +156,6 @@ export function applyAlignClass(el: HTMLElement, align: Align): void {
   el.classList.add(align);
 }
 
-/** 两个等级里取更严重的一个（合并显示时用） */
-function worstLevel(a: Level, b: Level): Level {
-  const rank: Record<Level, number> = { ok: 0, warn: 1, bad: 2 };
-  return rank[a] >= rank[b] ? a : b;
-}
-
 /** 根据配置与当前数据生成悬浮窗要显示的行 */
 export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: number): Row[] {
   const rows: Row[] = [];
@@ -170,6 +170,7 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
     let label = def.label;
     let value = "--";
     let level: Level = "ok";
+    let parts: { text: string; level: Level }[] | undefined;
     switch (key) {
       case "fps":
         if (fps > 0) {
@@ -200,15 +201,22 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
         break;
       case "gpu":
         if (gpu) {
-          const parts: string[] = [Math.round(gpu.usage) + "%"];
-          // 占用率照常按负载变色；合并了温度时取两者中更严重的一档
-          level = pctLevel(gpu.usage);
+          const usageText = Math.round(gpu.usage) + "%";
+          const usageLv = pctLevel(gpu.usage);
+          level = usageLv;
           if (mergeGpu && gpu.temp !== null && gpu.temp !== undefined) {
+            // 合并显示时两段各着各的色：占用率红了不代表温度也红
             const t = Math.round(gpu.temp);
-            parts.push(simple ? `${t}°C` : `${t} °C`);
-            level = worstLevel(level, gpuTempLevel(gpu.temp));
+            const sep = simple ? " " : " · ";
+            const tempText = simple ? `${t}°C` : `${t} °C`;
+            parts = [
+              { text: usageText, level: usageLv },
+              { text: sep + tempText, level: gpuTempLevel(gpu.temp) },
+            ];
+            value = usageText + sep + tempText;
+          } else {
+            value = usageText;
           }
-          value = parts.join(simple ? " " : " · ");
         }
         break;
       case "vram":
@@ -245,7 +253,7 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
     } else if (key === "gputemp") {
       label = "显卡温度";
     }
-    rows.push({ key, label, value, level });
+    rows.push(parts ? { key, label, value, level, parts } : { key, label, value, level });
   }
   return rows;
 }
