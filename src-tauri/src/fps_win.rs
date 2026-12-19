@@ -57,14 +57,6 @@ pub(crate) fn diag(msg: impl AsRef<str>) {
     write_diag(msg.as_ref());
 }
 
-/// 无条件记录一行（只用于整个进程生命周期里仅发生一次的关键结论）
-pub(crate) fn diag_once(msg: impl AsRef<str>) {
-    if cfg!(test) {
-        return;
-    }
-    write_diag(msg.as_ref());
-}
-
 fn write_diag(msg: &str) {
     let path = diag_log_path();
     if let Some(dir) = path.parent() {

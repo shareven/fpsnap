@@ -1,15 +1,12 @@
 use serde::Serialize;
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 
-use crate::cpu_temp::CpuTempProbe;
 use crate::gpu::{GpuProbe, GpuSample};
 
 /// 推送给前端的一帧监控数据
 #[derive(Clone, Serialize)]
 pub struct Metrics {
     pub cpu: f32,
-    /// CPU 温度（℃），拿不到时为 None
-    pub cpu_temp: Option<f32>,
     pub mem_used: u64,
     pub mem_total: u64,
     /// 当前正在使用的显卡（只上报一块）
@@ -24,7 +21,6 @@ pub struct Metrics {
 pub struct Collector {
     sys: Result<System, sysinfo::Error>,
     gpu: GpuProbe,
-    cpu_temp: CpuTempProbe,
 }
 
 impl Default for Collector {
@@ -43,7 +39,6 @@ impl Collector {
         Self {
             sys,
             gpu: GpuProbe::new(),
-            cpu_temp: CpuTempProbe::new(),
         }
     }
 
@@ -60,7 +55,6 @@ impl Collector {
 
         Metrics {
             cpu,
-            cpu_temp: self.cpu_temp.sample(),
             mem_used,
             mem_total,
             gpu: self.gpu.sample(),

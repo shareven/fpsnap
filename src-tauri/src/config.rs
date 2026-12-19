@@ -31,11 +31,10 @@ pub struct Config {
     pub interval_ms: u64,
 }
 
-pub const KNOWN_ITEMS: [&str; 9] = [
+pub const KNOWN_ITEMS: [&str; 8] = [
     "fps",
     "frametime",
     "cpu",
-    "cputemp",
     "ram",
     "gpu",
     "vram",
@@ -43,8 +42,8 @@ pub const KNOWN_ITEMS: [&str; 9] = [
     "resolution",
 ];
 
-/// 当前监控项列表版本：每次新增监控项时 +1，并在 `Config::load` 里给旧配置补齐
-pub const ITEMS_VERSION: u32 = 2;
+/// 当前监控项列表版本：每次增删监控项时 +1，并在 `Config::load` 里给旧配置迁移
+pub const ITEMS_VERSION: u32 = 3;
 
 /// 默认显示项：帧率、显卡占用率、显存、显卡温度
 const DEFAULT_ITEMS: [&str; 4] = ["fps", "gpu", "vram", "gputemp"];
@@ -79,7 +78,7 @@ impl Default for Config {
             display: "simple".into(),
             click_through: true,
             always_on_top: true,
-            autostart: false,
+            autostart: true,
             items_version: ITEMS_VERSION,
             interval_ms: 1000,
         }
@@ -99,8 +98,8 @@ impl Config {
             items.push("fps".into());
         }
         self.items = items;
-        self.width = self.width.clamp(80, 4000);
-        self.height = self.height.clamp(40, 4000);
+        self.width = self.width.clamp(16, 4000);
+        self.height = self.height.clamp(16, 4000);
         self.font_size = self.font_size.clamp(10, 32);
         self.bg_opacity = self.bg_opacity.clamp(0.0, 1.0);
         self.corner_radius = self.corner_radius.min(24);
@@ -135,7 +134,7 @@ impl Config {
             .unwrap_or_default()
     }
 
-    /// 给旧版本配置补上后来新增的监控项（只补一次，补过后写入 `items_version`）
+    /// 给旧版本配置迁移监控项（只做一次，做过后写入 `items_version`）
     fn migrate_items(mut self) -> Self {
         if self.items_version >= ITEMS_VERSION {
             return self;
@@ -156,19 +155,14 @@ impl Config {
             }
         }
         if self.items_version < 2 {
-            // v2：新增 CPU 温度；若用户从未改过监控项（仍是 v1 默认组合），
-            // 直接换成新的默认四项；否则只在 CPU 占用率后面补上 CPU 温度。
+            // v2：若用户从未改过监控项（仍是 v1 默认组合），直接换成新的默认四项
             if same_set(&self.items, &V1_DEFAULT_ITEMS) {
                 self.items = DEFAULT_ITEMS.iter().map(|s| s.to_string()).collect();
-            } else if !self.items.iter().any(|i| i == "cputemp") {
-                let pos = self
-                    .items
-                    .iter()
-                    .position(|i| i == "cpu")
-                    .map(|p| p + 1)
-                    .unwrap_or(self.items.len());
-                self.items.insert(pos, "cputemp".to_string());
             }
+        }
+        if self.items_version < 3 {
+            // v3：移除 CPU 温度（Windows 只能读 ACPI 热区，与硬件监控软件差异较大）
+            self.items.retain(|i| i != "cputemp");
         }
         self.items_version = ITEMS_VERSION;
         self
@@ -212,12 +206,22 @@ mod tests {
     }
 
     #[test]
-    fn customized_config_keeps_items_and_gains_cpu_temp() {
+    fn customized_config_keeps_items() {
         let mut cfg = Config::default();
         cfg.items = vec!["fps".into(), "cpu".into(), "ram".into()];
         cfg.items_version = 1;
         let cfg = cfg.migrate_items();
-        assert_eq!(cfg.items, vec!["fps", "cpu", "cputemp", "ram"]);
+        assert_eq!(cfg.items, vec!["fps", "cpu", "ram"]);
+    }
+
+    #[test]
+    fn cpu_temp_is_dropped_on_upgrade() {
+        let mut cfg = Config::default();
+        cfg.items = vec!["fps".into(), "cpu".into(), "cputemp".into(), "gpu".into()];
+        cfg.items_version = 2;
+        let cfg = cfg.migrate_items();
+        assert_eq!(cfg.items, vec!["fps", "cpu", "gpu"]);
+        assert_eq!(cfg.items_version, ITEMS_VERSION);
     }
 
     #[test]

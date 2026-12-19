@@ -46,8 +46,8 @@ app.innerHTML = `
     <div class="grid">
       <label class="field"><span>X 坐标</span><input type="number" data-k="x" step="1" /></label>
       <label class="field"><span>Y 坐标</span><input type="number" data-k="y" step="1" /></label>
-      <label class="field"><span>宽度</span><input type="number" data-k="width" min="80" step="1" /></label>
-      <label class="field"><span>高度</span><input type="number" data-k="height" min="40" step="1" /></label>
+      <label class="field"><span>宽度</span><input type="number" data-k="width" min="16" step="1" /></label>
+      <label class="field"><span>高度</span><input type="number" data-k="height" min="16" step="1" /></label>
       <label class="field"><span>字体大小 <em class="val" data-val="font_size"></em></span><input type="range" data-k="font_size" min="10" max="32" step="1" /></label>
       <label class="field"><span>对齐</span>
         <select data-k="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>

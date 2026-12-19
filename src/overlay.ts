@@ -66,8 +66,9 @@ async function fit() {
   const [size, pos, sc] = await Promise.all([win.outerSize(), win.outerPosition(), win.scaleFactor()]);
   const curW = size.width / sc;
   const curH = size.height / sc;
-  const newW = Math.max(80, exact ? wantW : Math.max(wantW, curW));
-  const newH = Math.max(40, exact ? wantH : Math.max(wantH, curH));
+  // 最小尺寸留 16px：内边距设成 0 时窗口要能贴到内容，不能被最小高度卡住
+  const newW = Math.max(16, exact ? wantW : Math.max(wantW, curW));
+  const newH = Math.max(16, exact ? wantH : Math.max(wantH, curH));
   if (Math.abs(newW - curW) < 1 && Math.abs(newH - curH) < 1) return;
   // 宽度变化时按对齐方式锚定：居中保持中心不动，右对齐保持右边缘不动
   const dx = cfg.align === "center" ? (curW - newW) / 2 : cfg.align === "right" ? curW - newW : 0;

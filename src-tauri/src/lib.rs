@@ -1,5 +1,4 @@
 mod config;
-mod cpu_temp;
 mod display;
 mod fps_win;
 mod gpu;
@@ -328,6 +327,8 @@ pub fn run() {
             let dir = config_dir(&handle)?;
             let path: &Path = dir.as_path();
             let mut cfg = Config::load(path);
+            // 全新安装（还没有配置文件）时默认开启开机自启
+            let first_run = !path.join("config.json").exists();
 
             // 以系统的真实自启状态为准（用户可能手动删除了计划任务）
             let task_enabled = win_autostart::is_enabled();
@@ -340,6 +341,9 @@ pub fn run() {
             } else if legacy_enabled && fps_win::is_elevated() && win_autostart::set(true).is_ok() {
                 // 迁移旧版本的注册表启动项到提权计划任务
                 cfg.autostart = win_autostart::is_enabled().unwrap_or(true);
+            } else if first_run && fps_win::is_elevated() {
+                // 首次运行：按默认值开启自启（创建计划任务需要管理员权限，此时已提权）
+                cfg.autostart = win_autostart::set(true).is_ok();
             } else if let Some(real) = task_enabled {
                 cfg.autostart = real;
             }

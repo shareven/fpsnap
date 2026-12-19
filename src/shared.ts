@@ -41,7 +41,6 @@ export interface GpuStat {
 
 export interface Metrics {
   cpu: number;
-  cpu_temp: number | null;
   mem_used: number;
   mem_total: number;
   gpu: GpuStat | null;
@@ -61,17 +60,16 @@ export interface Row {
   level: Level;
 }
 
-export const ITEM_ORDER = ["fps", "frametime", "cpu", "cputemp", "ram", "gpu", "vram", "gputemp", "resolution"];
+export const ITEM_ORDER = ["fps", "frametime", "cpu", "ram", "gpu", "vram", "gputemp", "resolution"];
 
 export const ITEM_DEFS: Record<string, { label: string; desc: string }> = {
   fps: { label: "FPS", desc: "游戏实际渲染帧率" },
   frametime: { label: "帧时间", desc: "每帧平均耗时 (ms)" },
   cpu: { label: "CPU", desc: "处理器占用率" },
-  cputemp: { label: "CPU 温度", desc: "处理器温度 (°C)" },
   ram: { label: "内存", desc: "物理内存 已用 / 总量" },
-  gpu: { label: "GPU", desc: "当前使用的显卡占用率" },
+  gpu: { label: "GPU 占用率", desc: "当前使用的显卡占用率" },
   vram: { label: "显存", desc: "显卡显存 已用 / 总量" },
-  gputemp: { label: "显卡温度", desc: "显卡核心温度 (°C)" },
+  gputemp: { label: "GPU 温度", desc: "显卡核心温度 (°C)，与 GPU 占用率同时勾选时合并成一项显示" },
   resolution: { label: "分辨率", desc: "显示器分辨率与刷新率" },
 };
 
@@ -92,7 +90,7 @@ export const DEFAULT_CONFIG: Config = {
   display: "simple",
   click_through: true,
   always_on_top: true,
-  autostart: false,
+  autostart: true,
   items_version: 2,
   interval_ms: 1000,
 };
@@ -124,23 +122,26 @@ export function itemHtml(rows: Row[]): string {
 }
 
 /** 占用率越高越红：<warn 正常，<bad 黄色，>=bad 红色 */
-function pctLevel(pct: number, warn = 60, bad = 85): Level {
+function pctLevel(pct: number, warn = 75, bad = 95): Level {
   if (pct >= bad) return "bad";
   if (pct >= warn) return "warn";
   return "ok";
 }
 
-/** 温度越高越红 */
-function tempLevel(c: number, warn: number, bad: number): Level {
-  if (c >= bad) return "bad";
-  if (c >= warn) return "warn";
+/**
+ * 显卡温度：游戏中 60–80°C 属于正常区间，80°C 起偏热，90°C 起过热。
+ * 70 多度不再标红。
+ */
+function gpuTempLevel(c: number): Level {
+  if (c >= 90) return "bad";
+  if (c >= 82) return "warn";
   return "ok";
 }
 
 /** 帧率越低越红：>=good 正常，>=poor 黄色，<poor 红色 */
 function fpsLevel(fps: number): Level {
   if (fps < 30) return "bad";
-  if (fps < 50) return "warn";
+  if (fps < 60) return "warn";
   return "ok";
 }
 
@@ -149,14 +150,23 @@ export function applyAlignClass(el: HTMLElement, align: Align): void {
   el.classList.add(align);
 }
 
+/** 两个等级里取更严重的一个（合并显示时用） */
+function worstLevel(a: Level, b: Level): Level {
+  const rank: Record<Level, number> = { ok: 0, warn: 1, bad: 2 };
+  return rank[a] >= rank[b] ? a : b;
+}
+
 /** 根据配置与当前数据生成悬浮窗要显示的行 */
 export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: number): Row[] {
   const rows: Row[] = [];
   const gpu = m?.gpu ?? null;
   const simple = cfg.display === "simple";
+  // GPU 占用率与显卡温度同时勾选时合并成一项，避免出现两个 "GPU"
+  const mergeGpu = cfg.items.includes("gpu") && cfg.items.includes("gputemp");
   for (const key of cfg.items) {
     const def = ITEM_DEFS[key];
     if (!def) continue;
+    if (key === "gputemp" && mergeGpu) continue; // 已并入 GPU 占用率那一项
     let label = def.label;
     let value = "--";
     let level: Level = "ok";
@@ -170,7 +180,7 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
       case "frametime":
         if (frameMs > 0) {
           value = simple ? frameMs.toFixed(1) + "ms" : frameMs.toFixed(1) + " ms";
-          // 帧时间与帧率反向：33ms ≈ 30fps，20ms ≈ 50fps
+          // 帧时间与帧率反向：33.3ms ≈ 30fps（红），16.7ms ≈ 60fps（正常）
           level = fpsLevel(1000 / frameMs);
         }
         break;
@@ -178,13 +188,6 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
         if (m) {
           value = Math.round(m.cpu) + "%";
           level = pctLevel(m.cpu);
-        }
-        break;
-      case "cputemp":
-        if (m && m.cpu_temp !== null && m.cpu_temp !== undefined) {
-          const t = Math.round(m.cpu_temp);
-          value = simple ? `${t}°C` : `${t} °C`;
-          level = tempLevel(m.cpu_temp, 70, 85);
         }
         break;
       case "ram":
@@ -197,8 +200,15 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
         break;
       case "gpu":
         if (gpu) {
-          value = Math.round(gpu.usage) + "%";
+          const parts: string[] = [Math.round(gpu.usage) + "%"];
+          // 占用率照常按负载变色；合并了温度时取两者中更严重的一档
           level = pctLevel(gpu.usage);
+          if (mergeGpu && gpu.temp !== null && gpu.temp !== undefined) {
+            const t = Math.round(gpu.temp);
+            parts.push(simple ? `${t}°C` : `${t} °C`);
+            level = worstLevel(level, gpuTempLevel(gpu.temp));
+          }
+          value = parts.join(simple ? " " : " · ");
         }
         break;
       case "vram":
@@ -206,14 +216,15 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
           value = simple
             ? `${formatBytesCompact(gpu.mem_used)}/${formatBytesCompact(gpu.mem_total)}`
             : `${formatBytes(gpu.mem_used)} / ${formatBytes(gpu.mem_total)}`;
-          level = pctLevel((gpu.mem_used / gpu.mem_total) * 100, 70, 90);
+          level = pctLevel((gpu.mem_used / gpu.mem_total) * 100, 85, 95);
         }
         break;
       case "gputemp":
+        // 只有单独勾选显卡温度时才走到这里
         if (gpu && gpu.temp !== null && gpu.temp !== undefined) {
           const t = Math.round(gpu.temp);
           value = simple ? `${t}°C` : `${t} °C`;
-          level = tempLevel(gpu.temp, 75, 90);
+          level = gpuTempLevel(gpu.temp);
         }
         break;
       case "resolution":
@@ -224,13 +235,15 @@ export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: 
     }
     // 简单模式：短标签；帧时间与分辨率靠单位 / 格式即可辨认，不再加文字
     if (simple) {
-      label = { fps: "FPS", frametime: "", cpu: "CPU", cputemp: "CPU", ram: "RAM", gpu: "GPU", vram: "VRAM", gputemp: "GPU", resolution: "" }[key] ?? label;
+      label = { fps: "FPS", frametime: "", cpu: "CPU", ram: "RAM", gpu: "GPU", vram: "VRAM", gputemp: "GPU", resolution: "" }[key] ?? label;
     } else if (key === "fps") {
       label = "帧率";
     } else if (key === "cpu") {
       label = "处理器";
     } else if (key === "gpu") {
       label = "显卡";
+    } else if (key === "gputemp") {
+      label = "显卡温度";
     }
     rows.push({ key, label, value, level });
   }
