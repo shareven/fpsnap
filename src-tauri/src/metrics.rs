@@ -1,19 +1,19 @@
 use serde::Serialize;
-use sysinfo::{CpuRefreshKind, Gpu, Gpus, MemoryRefreshKind, RefreshKind, System};
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 
-#[derive(Clone, Serialize)]
-pub struct GpuStat {
-    pub name: String,
-    pub usage: f32,
-}
+use crate::cpu_temp::CpuTempProbe;
+use crate::gpu::{GpuProbe, GpuSample};
 
 /// 推送给前端的一帧监控数据
 #[derive(Clone, Serialize)]
 pub struct Metrics {
     pub cpu: f32,
+    /// CPU 温度（℃），拿不到时为 None
+    pub cpu_temp: Option<f32>,
     pub mem_used: u64,
     pub mem_total: u64,
-    pub gpus: Vec<GpuStat>,
+    /// 当前正在使用的显卡（只上报一块）
+    pub gpu: Option<GpuSample>,
     /// 悬浮窗所在显示器的物理分辨率与刷新率
     pub res_w: u32,
     pub res_h: u32,
@@ -23,7 +23,8 @@ pub struct Metrics {
 
 pub struct Collector {
     sys: Result<System, sysinfo::Error>,
-    gpus: Option<Gpus>,
+    gpu: GpuProbe,
+    cpu_temp: CpuTempProbe,
 }
 
 impl Default for Collector {
@@ -41,7 +42,8 @@ impl Collector {
         );
         Self {
             sys,
-            gpus: Gpus::new().ok(),
+            gpu: GpuProbe::new(),
+            cpu_temp: CpuTempProbe::new(),
         }
     }
 
@@ -56,37 +58,16 @@ impl Collector {
             Err(_) => (0.0, 0, 0),
         };
 
-        let mut gpus = Vec::new();
-        if let Some(list) = self.gpus.as_mut() {
-            list.refresh(false);
-            gpus = list.iter().map(gpu_stat).collect();
-        }
-
         Metrics {
             cpu,
+            cpu_temp: self.cpu_temp.sample(),
             mem_used,
             mem_total,
-            gpus,
+            gpu: self.gpu.sample(),
             res_w: 0,
             res_h: 0,
             refresh: None,
             scale: 1.0,
         }
-    }
-}
-
-fn gpu_stat(g: &Gpu) -> GpuStat {
-    let vendor = g.vendor().map(str::trim);
-    let model = g.model().map(str::trim);
-    let name = match (vendor, model) {
-        (Some(v), Some(m)) if m.contains(v) => m.to_string(),
-        (Some(v), Some(m)) => format!("{v} {m}"),
-        (Some(v), None) => v.to_string(),
-        (None, Some(m)) => m.to_string(),
-        (None, None) => "GPU".to_string(),
-    };
-    GpuStat {
-        name,
-        usage: g.usage().unwrap_or(0.0),
     }
 }

@@ -1,6 +1,8 @@
 mod config;
+mod cpu_temp;
 mod display;
 mod fps_win;
+mod gpu;
 mod metrics;
 mod win_autostart;
 

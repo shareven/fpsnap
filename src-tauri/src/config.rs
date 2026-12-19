@@ -26,22 +26,44 @@ pub struct Config {
     pub click_through: bool,
     pub always_on_top: bool,
     pub autostart: bool,
-    pub gpu_index: usize,
+    /// 监控项列表的版本号，用于给旧配置补上新监控项
+    pub items_version: u32,
     pub interval_ms: u64,
 }
 
-pub const KNOWN_ITEMS: [&str; 6] = ["fps", "frametime", "cpu", "ram", "gpu", "resolution"];
+pub const KNOWN_ITEMS: [&str; 9] = [
+    "fps",
+    "frametime",
+    "cpu",
+    "cputemp",
+    "ram",
+    "gpu",
+    "vram",
+    "gputemp",
+    "resolution",
+];
+
+/// 当前监控项列表版本：每次新增监控项时 +1，并在 `Config::load` 里给旧配置补齐
+pub const ITEMS_VERSION: u32 = 2;
+
+/// 默认显示项：帧率、显卡占用率、显存、显卡温度
+const DEFAULT_ITEMS: [&str; 4] = ["fps", "gpu", "vram", "gputemp"];
+
+/// v1 版本的默认显示项；旧配置若仍与它完全一致，视为"用户没改过"，升级到新的默认组合
+const V1_DEFAULT_ITEMS: [&str; 7] = [
+    "fps",
+    "cpu",
+    "ram",
+    "gpu",
+    "vram",
+    "gputemp",
+    "resolution",
+];
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            items: vec![
-                "fps".into(),
-                "cpu".into(),
-                "ram".into(),
-                "gpu".into(),
-                "resolution".into(),
-            ],
+            items: DEFAULT_ITEMS.iter().map(|s| s.to_string()).collect(),
             x: -1,
             y: -1,
             width: 520,
@@ -58,7 +80,7 @@ impl Default for Config {
             click_through: true,
             always_on_top: true,
             autostart: false,
-            gpu_index: 0,
+            items_version: ITEMS_VERSION,
             interval_ms: 1000,
         }
     }
@@ -109,7 +131,47 @@ impl Config {
             .ok()
             .and_then(|s| serde_json::from_str::<Config>(&s).ok())
             .map(Config::sanitized)
+            .map(Config::migrate_items)
             .unwrap_or_default()
+    }
+
+    /// 给旧版本配置补上后来新增的监控项（只补一次，补过后写入 `items_version`）
+    fn migrate_items(mut self) -> Self {
+        if self.items_version >= ITEMS_VERSION {
+            return self;
+        }
+        if self.items_version < 1 {
+            // v1：新增显存与显卡温度，紧跟在 GPU 占用率后面（倒序插入保证最终顺序）
+            for key in ["gputemp", "vram"] {
+                if self.items.iter().any(|i| i == key) {
+                    continue;
+                }
+                let pos = self
+                    .items
+                    .iter()
+                    .position(|i| i == "gpu")
+                    .map(|p| p + 1)
+                    .unwrap_or(self.items.len());
+                self.items.insert(pos, key.to_string());
+            }
+        }
+        if self.items_version < 2 {
+            // v2：新增 CPU 温度；若用户从未改过监控项（仍是 v1 默认组合），
+            // 直接换成新的默认四项；否则只在 CPU 占用率后面补上 CPU 温度。
+            if same_set(&self.items, &V1_DEFAULT_ITEMS) {
+                self.items = DEFAULT_ITEMS.iter().map(|s| s.to_string()).collect();
+            } else if !self.items.iter().any(|i| i == "cputemp") {
+                let pos = self
+                    .items
+                    .iter()
+                    .position(|i| i == "cpu")
+                    .map(|p| p + 1)
+                    .unwrap_or(self.items.len());
+                self.items.insert(pos, "cputemp".to_string());
+            }
+        }
+        self.items_version = ITEMS_VERSION;
+        self
     }
 
     pub fn save(&self, dir: &Path) -> Result<(), String> {
@@ -121,4 +183,65 @@ impl Config {
 
 fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// 忽略顺序比较两个监控项列表是否一致
+fn same_set(a: &[String], b: &[&str]) -> bool {
+    a.len() == b.len() && b.iter().all(|x| a.iter().any(|y| y == x))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_items_are_the_four_requested() {
+        let cfg = Config::default();
+        assert_eq!(cfg.items, vec!["fps", "gpu", "vram", "gputemp"]);
+        assert_eq!(cfg.items_version, ITEMS_VERSION);
+    }
+
+    #[test]
+    fn untouched_v1_config_switches_to_new_defaults() {
+        let mut cfg = Config::default();
+        cfg.items = V1_DEFAULT_ITEMS.iter().map(|s| s.to_string()).collect();
+        cfg.items_version = 1;
+        let cfg = cfg.migrate_items();
+        assert_eq!(cfg.items, vec!["fps", "gpu", "vram", "gputemp"]);
+        assert_eq!(cfg.items_version, ITEMS_VERSION);
+    }
+
+    #[test]
+    fn customized_config_keeps_items_and_gains_cpu_temp() {
+        let mut cfg = Config::default();
+        cfg.items = vec!["fps".into(), "cpu".into(), "ram".into()];
+        cfg.items_version = 1;
+        let cfg = cfg.migrate_items();
+        assert_eq!(cfg.items, vec!["fps", "cpu", "cputemp", "ram"]);
+    }
+
+    #[test]
+    fn migration_is_idempotent() {
+        let cfg = Config::default();
+        let once = cfg.clone().migrate_items();
+        let twice = once.clone().migrate_items();
+        assert_eq!(once.items, twice.items);
+    }
+
+    #[test]
+    fn v0_config_gets_vram_and_gpu_temp_then_new_defaults() {
+        let mut cfg = Config::default();
+        cfg.items = vec!["fps".into(), "cpu".into(), "ram".into(), "gpu".into(), "resolution".into()];
+        cfg.items_version = 0;
+        let cfg = cfg.migrate_items();
+        assert_eq!(cfg.items, vec!["fps", "gpu", "vram", "gputemp"]);
+    }
+
+    #[test]
+    fn unknown_items_are_dropped() {
+        let mut cfg = Config::default();
+        cfg.items = vec!["fps".into(), "bogus".into(), "cpu".into()];
+        let cfg = cfg.sanitized();
+        assert_eq!(cfg.items, vec!["fps", "cpu"]);
+    }
 }

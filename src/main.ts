@@ -4,12 +4,14 @@ import {
   applyAlignClass,
   buildRows,
   DEFAULT_CONFIG,
+  FPS_STATUS_TEXT,
   ITEM_DEFS,
   ITEM_ORDER,
   itemHtml,
   overlayStyleVars,
   startFpsSource,
   type Config,
+  type FpsStatus,
   type Metrics,
 } from "./shared";
 import { scheduleUpdateCheck, updater } from "./updater";
@@ -27,6 +29,12 @@ app.innerHTML = `
   </div>
 </header>
 <main>
+  <section class="card compact" id="about-card">
+    <span class="about-ver" id="about">FPSnap</span>
+    <span class="about-note" id="update-note"></span>
+    <button class="btn" id="btn-update">检查更新</button>
+  </section>
+
   <section class="card">
     <div class="card-head">
       <h2>悬浮窗</h2>
@@ -74,7 +82,6 @@ app.innerHTML = `
       ).join("")}
     </div>
     <div class="grid">
-      <label class="field"><span>显卡</span><select data-k="gpu_index" id="gpu-select"></select></label>
       <label class="field"><span>刷新间隔</span>
         <select data-k="interval_ms">
           <option value="500">0.5 秒</option>
@@ -84,15 +91,12 @@ app.innerHTML = `
         </select>
       </label>
     </div>
+    <p class="muted" id="fps-status"></p>
   </section>
 
   <section class="card">
     <div class="card-head"><h2>系统</h2></div>
     <label class="check"><input type="checkbox" data-k="autostart" /> 开机自动启动（登录后仅在托盘运行）</label>
-    <div class="about-row">
-      <p class="muted" id="about"></p>
-      <button class="btn" id="btn-update">检查更新</button>
-    </div>
   </section>
 </main>
 <div id="toast"></div>
@@ -110,8 +114,9 @@ const $ = <T extends HTMLElement>(sel: string) => app.querySelector(sel) as T;
 const inputs = Array.from(app.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input[data-k], select[data-k]"));
 const itemBoxes = Array.from(app.querySelectorAll<HTMLInputElement>("input[data-item]"));
 const preview = $("#preview") as HTMLDivElement;
-const gpuSelect = $("#gpu-select") as HTMLSelectElement;
 const toast = $("#toast") as HTMLDivElement;
+const fpsStatus = $("#fps-status") as HTMLParagraphElement;
+const updateNote = $("#update-note") as HTMLSpanElement;
 
 function showToast(msg: string) {
   toast.textContent = msg;
@@ -144,7 +149,7 @@ function readInput(el: HTMLInputElement | HTMLSelectElement) {
     const v = Number(el.value);
     if (!Number.isFinite(v)) return;
     (cfg as unknown as Record<string, unknown>)[k] = Math.round(v);
-  } else if (k === "gpu_index" || k === "interval_ms") {
+  } else if (k === "interval_ms") {
     (cfg as unknown as Record<string, unknown>)[k] = Number(el.value);
   } else {
     (cfg as unknown as Record<string, unknown>)[k] = el.value;
@@ -183,16 +188,6 @@ function updateButtons() {
   $("#btn-overlay").textContent = overlayVisible ? "隐藏悬浮窗" : "显示悬浮窗";
   $("#btn-edit").textContent = editing ? "完成调整 (Esc)" : "调整位置 / 大小";
   $("#btn-edit").classList.toggle("active", editing);
-}
-
-function updateGpuSelect() {
-  const list = metrics?.gpus ?? [];
-  const prev = String(cfg?.gpu_index ?? 0);
-  gpuSelect.innerHTML =
-    list.length === 0
-      ? `<option value="0">未检测到显卡</option>`
-      : list.map((g, i) => `<option value="${i}">${g.name}</option>`).join("");
-  if (list.length) gpuSelect.value = Math.min(Number(prev), list.length - 1).toString();
 }
 
 // ---- 预览 ----
@@ -236,9 +231,7 @@ listen<Config>("config-changed", (e) => {
   syncForm();
 });
 listen<Metrics>("metrics", (e) => {
-  const had = metrics?.gpus.map((g) => g.name).join("|");
   metrics = e.payload;
-  if (had !== metrics.gpus.map((g) => g.name).join("|")) updateGpuSelect();
   updatePreview();
 });
 listen<boolean>("edit-mode", (e) => {
@@ -248,6 +241,10 @@ listen<boolean>("edit-mode", (e) => {
 listen<boolean>("overlay-visibility", (e) => {
   overlayVisible = e.payload;
   updateButtons();
+});
+listen<FpsStatus>("fps-status", (e) => {
+  fpsStatus.textContent = FPS_STATUS_TEXT[e.payload] ?? "";
+  fpsStatus.classList.toggle("warn", e.payload !== "ok" && e.payload !== "idle");
 });
 
 // ---- 更新检查（GitHub Release）----
@@ -260,6 +257,15 @@ function renderUpdate(s: { phase: string; latest: string; progress: number }, no
   else if (s.phase === "downloading") btnUpdate.textContent = `下载中 ${s.progress}%`;
   else if (s.phase === "available") btnUpdate.textContent = `↓ 下载 v${s.latest}`;
   else btnUpdate.textContent = "检查更新";
+
+  if (s.phase === "available") {
+    updateNote.textContent = `发现新版本 v${s.latest}`;
+    updateNote.classList.add("has-update");
+  } else {
+    updateNote.textContent = "";
+    updateNote.classList.remove("has-update");
+  }
+
   if (notice === "upToDate") showToast("已是最新版本");
   else if (notice === "failed") showToast("检查更新失败，请稍后重试");
   else if (notice === "opened") showToast("安装包已下载并打开，按提示完成安装");
@@ -290,5 +296,4 @@ Promise.all([
     updatePreview();
   });
   syncForm();
-  updateGpuSelect();
 });
