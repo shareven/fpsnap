@@ -1,6 +1,6 @@
 [package]
 name = "fpsnap"
-version = "1.2.0"
+version = "1.2.1"
 description = "游戏内实时监控悬浮窗：FPS / CPU / 内存 / 分辨率"
 authors = ["FPSnap contributors"]
 license = "MIT"

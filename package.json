@@ -1,7 +1,7 @@
 {
   "name": "fpsnap",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "游戏内实时监控悬浮窗（Windows）：真实游戏 FPS / CPU / 内存 / 分辨率",
   "license": "MIT",
   "type": "module",
