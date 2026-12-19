@@ -1,0 +1,111 @@
+:root {
+  --font-size: 14px;
+  --color: #4ade80;
+  --bg: rgba(0, 0, 0, 0.55);
+  --radius: 8px;
+  --padding: 10px;
+  font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, "Courier New", monospace;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#panel {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--padding);
+  background: var(--bg);
+  border-radius: var(--radius);
+  color: var(--color);
+  font-size: var(--font-size);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.row {
+  display: flex;
+  gap: 0.6em;
+}
+
+.row.right {
+  justify-content: flex-end;
+}
+
+.row.center {
+  justify-content: center;
+}
+
+.k {
+  opacity: 0.6;
+}
+
+/* ---------- 编辑模式 ---------- */
+#handle,
+#done,
+#hint {
+  display: none;
+}
+
+body.editing #panel {
+  outline: 2px dashed rgba(255, 255, 255, 0.9);
+  outline-offset: -2px;
+  cursor: move;
+}
+
+body.editing #handle {
+  display: block;
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-right: 3px solid #fff;
+  border-bottom: 3px solid #fff;
+  cursor: nwse-resize;
+}
+
+body.editing #done {
+  display: block;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: #111;
+  font: 700 12px/22px system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+body.editing #hint {
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  background: rgba(17, 24, 39, 0.9);
+  color: #e5e7eb;
+  font: 12px/1 system-ui, -apple-system, sans-serif;
+  padding: 8px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  pointer-events: none;
+}
