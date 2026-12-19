@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/License-MIT-green" alt="License" />
   <img src="https://img.shields.io/badge/Tauri-2-blue" alt="Tauri" />
-  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Platform" />
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey" alt="Platform" />
 </p>
 
 **FPSnap** 是一款基于 [Tauri 2](https://tauri.app) 的游戏内实时监控悬浮窗，常驻在所有窗口最上层，实时显示 **FPS、帧时间、CPU 占用、内存、GPU 占用、显存、显示器分辨率 / 刷新率**。无广告、无后台服务、体积小，开源免费。
@@ -28,7 +28,7 @@
 | 🧩 托盘控制 | 左键托盘图标快速显示 / 隐藏悬浮窗，右键打开设置、检查更新或退出 |
 | 🔄 检查更新 | 启动后静默检查 GitHub Release 新版本，一键下载安装包并打开（macOS 挂载 DMG / Windows 运行安装程序） |
 | 🔋 轻量 | Rust + 系统 WebView，无 Electron；后台仅一个低频采样线程 |
-| 💻 跨平台 | macOS（Apple Silicon / Intel）、Windows 10/11、Linux |
+| 💻 跨平台 | macOS（Apple Silicon / Intel）、Windows 10/11 |
 
 ## 截图
 
@@ -59,10 +59,6 @@
 
 首次安装若系统缺少 WebView2 Runtime，安装包会自动引导下载安装。
 
-### Linux
-
-下载 `.AppImage` 直接运行，或使用 `.deb` 安装（需要 `libwebkit2gtk-4.1`）。
-
 ## 使用说明
 
 启动后悬浮窗默认出现在 **主显示器顶部正中间**（菜单栏下方），以横向一排、简单模式显示全部参数；菜单栏 / 托盘中会出现 FPSnap 图标。
@@ -82,7 +78,7 @@
 
 | 项目 | 含义 |
 | --- | --- |
-| **FPS** | 显示器当前的刷新帧率（例如 60 / 120 / 144 / 165）。macOS 通过 CoreVideo `CVDisplayLink` 跟随垂直同步计数，可正确反映 ProMotion 等高刷新率屏幕；Windows / Linux 由悬浮窗 WebView 的渲染循环统计 |
+| **FPS** | 显示器当前的刷新帧率（例如 60 / 120 / 144 / 165）。macOS 通过 CoreVideo `CVDisplayLink` 跟随垂直同步计数，可正确反映 ProMotion 等高刷新率屏幕；Windows 由悬浮窗 WebView 的渲染循环统计 |
 | **帧时间** | 每帧平均耗时（ms），1000 / FPS，可用来观察卡顿与抖动 |
 | **CPU / 内存** | 系统 CPU 总占用率、物理内存已用 / 总量 |
 | **GPU / 显存** | 所选显卡的占用率与显存已用 / 总量；多显卡可在设置中选择。Apple Silicon 为统一内存架构，显存项显示为「统一内存 总量」 |
@@ -96,7 +92,6 @@
 - [Rust](https://rustup.rs) 稳定版工具链
 - macOS：Xcode Command Line Tools（`xcode-select --install`）
 - Windows：[Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 与 WebView2 Runtime
-- Linux：`libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`
 
 ### 一键构建
 
@@ -112,7 +107,6 @@
 | --- | --- |
 | macOS | `FPSnap_x.x.x_aarch64.dmg` / `_x64.dmg` |
 | Windows | `FPSnap_x.x.x_x64-setup.exe`（NSIS）+ `.msi` |
-| Linux | `.AppImage` + `.deb` |
 
 常用参数：
 
@@ -141,7 +135,6 @@ pnpm tauri build      # 打包 release，产物位于 src-tauri/target/release/b
 | --- | --- |
 | macOS | `~/Library/Application Support/com.fpsnap.app/config.json` |
 | Windows | `%APPDATA%\com.fpsnap.app\config.json` |
-| Linux | `~/.config/com.fpsnap.app/config.json` |
 
 删除该文件即可恢复全部默认设置。
 
@@ -149,7 +142,7 @@ pnpm tauri build      # 打包 release，产物位于 src-tauri/target/release/b
 
 - **独占全屏**：DirectX 独占全屏（Windows）与 macOS 原生全屏空间中的游戏无法被任何外部悬浮窗覆盖；请使用「无边框窗口」或「窗口化」模式。
 - **FPS 口径**：FPS 为显示器刷新帧率，而非读取游戏进程内部计数（这需要注入游戏进程，本项目不做）。在游戏运行时它等于游戏实际呈现帧率的上限。
-- **显存**：macOS（Apple Silicon 统一内存）与部分 Linux 显卡驱动不提供独立显存数据，此时显示「统一内存 总量」或 N/A。
+- **显存**：macOS（Apple Silicon 统一内存）不提供独立显存数据，此时显示「统一内存 总量」。
 - **开机自启**：Windows 下通过注册表启动项实现，macOS 下为 LaunchAgent。
 
 ## 项目结构
