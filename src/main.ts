@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
+  applyAlignClass,
   buildRows,
+  DEFAULT_CONFIG,
   ITEM_DEFS,
   ITEM_ORDER,
+  itemHtml,
   overlayStyleVars,
   startFpsSource,
   type Config,
@@ -14,7 +17,7 @@ import { scheduleUpdateCheck, updater } from "./updater";
 const app = document.getElementById("app") as HTMLDivElement;
 app.innerHTML = `
 <header class="topbar">
-  <img class="logo" src="/icons/32x32.png" alt="" />
+  <img class="logo" src="/icons/128x128.png" alt="" />
   <div class="title">
     <h1>FPSnap</h1>
     <p>游戏内实时监控悬浮窗</p>
@@ -41,6 +44,12 @@ app.innerHTML = `
       <label class="field"><span>对齐</span>
         <select data-k="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select>
       </label>
+      <label class="field"><span>排列方式</span>
+        <select data-k="layout"><option value="horizontal">横向（一排）</option><option value="vertical">纵向（每项一行）</option></select>
+      </label>
+      <label class="field"><span>显示模式</span>
+        <select data-k="display"><option value="simple">简单（短标签）</option><option value="detailed">详细（完整名称）</option></select>
+      </label>
       <label class="field"><span>文字颜色</span><input type="color" data-k="text_color" /></label>
       <label class="field"><span>背景颜色</span><input type="color" data-k="bg_color" /></label>
       <label class="field"><span>背景不透明度 <em class="val" data-val="bg_opacity"></em></span><input type="range" data-k="bg_opacity" min="0" max="100" step="1" /></label>
@@ -48,7 +57,6 @@ app.innerHTML = `
       <label class="field"><span>内边距 <em class="val" data-val="padding"></em></span><input type="range" data-k="padding" min="0" max="24" step="1" /></label>
     </div>
     <div class="checks">
-      <label class="check"><input type="checkbox" data-k="show_labels" /> 显示标签</label>
       <label class="check"><input type="checkbox" data-k="click_through" /> 鼠标穿透（点击穿过悬浮窗）</label>
       <label class="check"><input type="checkbox" data-k="always_on_top" /> 窗口置顶</label>
     </div>
@@ -191,11 +199,8 @@ function updateGpuSelect() {
 function updatePreview() {
   if (!cfg) return;
   for (const [k, v] of Object.entries(overlayStyleVars(cfg))) preview.style.setProperty(k, v);
-  preview.style.justifyContent = cfg.align === "right" ? "flex-end" : cfg.align === "center" ? "center" : "flex-start";
-  const rows = buildRows(cfg, metrics, fps, frameMs);
-  preview.innerHTML = rows
-    .map((r) => `<div class="row ${cfg!.align}">${cfg!.show_labels ? `<span class="k">${r.label}</span>` : ""}<span class="v">${r.value}</span></div>`)
-    .join("");
+  applyAlignClass(preview, cfg.align);
+  preview.innerHTML = `<div class="content ${cfg.layout} ${cfg.align}">${itemHtml(buildRows(cfg, metrics, fps, frameMs))}</div>`;
 }
 
 // ---- 事件 ----
@@ -218,7 +223,7 @@ $("#btn-overlay").addEventListener("click", () => {
 $("#btn-edit").addEventListener("click", () => void invoke("set_edit_mode", { enabled: !editing }));
 $("#btn-reset").addEventListener("click", () => {
   if (!cfg) return;
-  Object.assign(cfg, { x: -1, y: -1, width: 240, height: 150 });
+  Object.assign(cfg, { x: DEFAULT_CONFIG.x, y: DEFAULT_CONFIG.y, width: DEFAULT_CONFIG.width, height: DEFAULT_CONFIG.height });
   void invoke("set_config", { config: cfg }).then(() => {
     syncForm();
     showToast("已恢复默认位置");

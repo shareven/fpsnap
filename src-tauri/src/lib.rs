@@ -61,7 +61,11 @@ fn get_app_info(state: State<'_, AppState>) -> AppInfo {
 
 #[tauri::command]
 fn set_config<R: Runtime>(app: tauri::AppHandle<R>, state: State<'_, AppState>, config: Config) -> Result<()> {
-    let cfg = config.sanitized();
+    let mut cfg = config.sanitized();
+    // 「恢复默认位置」：负坐标表示自动放到主显示器顶部正中间，解析后固化
+    if cfg.x < 0 || cfg.y < 0 {
+        place_top_center(&app, &mut cfg);
+    }
     let prev_autostart = {
         let mut guard = state.cfg.lock().map_err(|e| e.to_string())?;
         let prev = guard.autostart;
@@ -151,6 +155,16 @@ fn apply_overlay<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config, editing: b
     };
     let scale = w.scale_factor().unwrap_or(1.0);
 
+    // 先改尺寸再定位：macOS 调整尺寸时固定的是左下角，若后改尺寸顶边会偏移
+    let need_resize = force
+        || w.outer_size().map(|s| {
+            let l = s.to_logical::<f64>(scale);
+            (l.width - cfg.width as f64).abs() > 0.6 || (l.height - cfg.height as f64).abs() > 0.6
+        }).unwrap_or(true);
+    if need_resize {
+        w.set_size(LogicalSize::new(cfg.width as f64, cfg.height as f64))?;
+    }
+
     if cfg.x >= 0 && cfg.y >= 0 {
         let need_move = force
             || w.outer_position().map(|p| {
@@ -162,22 +176,13 @@ fn apply_overlay<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config, editing: b
         }
     }
 
-    let need_resize = force
-        || w.outer_size().map(|s| {
-            let l = s.to_logical::<f64>(scale);
-            (l.width - cfg.width as f64).abs() > 0.6 || (l.height - cfg.height as f64).abs() > 0.6
-        }).unwrap_or(true);
-    if need_resize {
-        w.set_size(LogicalSize::new(cfg.width as f64, cfg.height as f64))?;
-    }
-
     w.set_always_on_top(cfg.always_on_top)?;
     w.set_ignore_cursor_events(cfg.click_through && !editing)?;
     Ok(())
 }
 
-/// 首次运行：把悬浮窗放到主显示器右上角
-fn place_top_right<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &mut Config) {
+/// 首次运行：把悬浮窗放到主显示器顶部正中间
+fn place_top_center<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &mut Config) {
     let monitor = app
         .primary_monitor()
         .ok()
@@ -186,9 +191,11 @@ fn place_top_right<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &mut Config) {
     if let Some(m) = monitor {
         let scale = m.scale_factor();
         let size = m.size().to_logical::<i32>(scale);
+        // 多显示器下坐标可能为负，需加上显示器原点
+        let origin = m.position().to_logical::<i32>(scale);
         let margin = 16;
-        cfg.x = (size.width - cfg.width as i32 - margin).max(margin);
-        cfg.y = margin;
+        cfg.x = origin.x + (size.width - cfg.width as i32).max(0) / 2;
+        cfg.y = origin.y + margin;
     } else {
         cfg.x = 100;
         cfg.y = 100;
@@ -270,6 +277,13 @@ fn build_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
             }
         });
 
+    // macOS 菜单栏使用单色模板图标，随系统明暗模式自动变色
+    #[cfg(target_os = "macos")]
+    match tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png")) {
+        Ok(icon) => builder = builder.icon(icon).icon_as_template(true),
+        Err(e) => eprintln!("加载托盘图标失败: {e}"),
+    }
+    #[cfg(not(target_os = "macos"))]
     match tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png")) {
         Ok(icon) => builder = builder.icon(icon),
         Err(e) => eprintln!("加载托盘图标失败: {e}"),
@@ -388,7 +402,7 @@ pub fn run() {
                 cfg.autostart = real;
             }
             if cfg.x < 0 || cfg.y < 0 {
-                place_top_right(&handle, &mut cfg);
+                place_top_center(&handle, &mut cfg);
             }
 
             apply_overlay(&handle, &cfg, false, true)?;

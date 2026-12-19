@@ -1,6 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 
 export type Align = "left" | "center" | "right";
+/** 横向：所有监控项排成一排；纵向：每项一行 */
+export type Layout = "horizontal" | "vertical";
+/** 简单：短标签 + 紧凑数值；详细：中文标签 + 完整数值 */
+export type DisplayMode = "simple" | "detailed";
 
 /** 与 Rust 端 `Config` 一一对应，字段名保持 snake_case */
 export interface Config {
@@ -16,7 +20,8 @@ export interface Config {
   corner_radius: number;
   padding: number;
   align: Align;
-  show_labels: boolean;
+  layout: Layout;
+  display: DisplayMode;
   click_through: boolean;
   always_on_top: boolean;
   autostart: boolean;
@@ -66,16 +71,17 @@ export const DEFAULT_CONFIG: Config = {
   items: ["fps", "cpu", "ram", "gpu", "vram", "resolution"],
   x: -1,
   y: -1,
-  width: 240,
-  height: 150,
+  width: 520,
+  height: 40,
   font_size: 14,
   text_color: "#4ade80",
   bg_color: "#000000",
   bg_opacity: 0.55,
   corner_radius: 8,
   padding: 10,
-  align: "left",
-  show_labels: true,
+  align: "center",
+  layout: "horizontal",
+  display: "simple",
   click_through: true,
   always_on_top: true,
   autostart: false,
@@ -92,6 +98,25 @@ export function formatBytes(bytes: number): string {
   return Math.round(bytes / MB) + " MB";
 }
 
+/** 简单模式用的紧凑容量：10.2GB / 32GB / 850MB */
+function formatBytesCompact(bytes: number): string {
+  if (!bytes || bytes <= 0) return "N/A";
+  if (bytes >= GB) return (bytes / GB).toFixed(1).replace(/\.0$/, "") + "GB";
+  return Math.round(bytes / MB) + "MB";
+}
+
+/** 悬浮窗与设置页预览共用的监控项结构 */
+export function itemHtml(rows: Row[]): string {
+  return rows
+    .map((r) => `<div class="item">${r.label ? `<span class="k">${r.label}</span>` : ""}<span class="v">${r.value}</span></div>`)
+    .join("");
+}
+
+export function applyAlignClass(el: HTMLElement, align: Align): void {
+  el.classList.remove("left", "center", "right");
+  el.classList.add(align);
+}
+
 export function pickGpu(m: Metrics | null, index: number): GpuStat | null {
   if (!m || m.gpus.length === 0) return null;
   return m.gpus[Math.min(Math.max(index, 0), m.gpus.length - 1)];
@@ -101,40 +126,64 @@ export function pickGpu(m: Metrics | null, index: number): GpuStat | null {
 export function buildRows(cfg: Config, m: Metrics | null, fps: number, frameMs: number): Row[] {
   const rows: Row[] = [];
   const gpu = pickGpu(m, cfg.gpu_index);
+  const simple = cfg.display === "simple";
   for (const key of cfg.items) {
     const def = ITEM_DEFS[key];
     if (!def) continue;
+    let label = def.label;
     let value = "--";
     switch (key) {
       case "fps":
-        if (fps > 0) value = Math.round(fps).toString();
+        if (fps > 0) value = simple ? Math.round(fps).toString() : `${Math.round(fps)} FPS`;
         break;
       case "frametime":
-        if (frameMs > 0) value = frameMs.toFixed(1) + " ms";
+        if (frameMs > 0) value = simple ? frameMs.toFixed(1) + "ms" : frameMs.toFixed(1) + " ms";
         break;
       case "cpu":
         if (m) value = Math.round(m.cpu) + "%";
         break;
       case "ram":
-        if (m) value = `${formatBytes(m.mem_used)} / ${formatBytes(m.mem_total)}`;
+        if (m) {
+          value = simple
+            ? `${formatBytesCompact(m.mem_used)}/${formatBytesCompact(m.mem_total)}`
+            : `${formatBytes(m.mem_used)} / ${formatBytes(m.mem_total)}`;
+        }
         break;
       case "gpu":
         if (gpu) value = Math.round(gpu.usage) + "%";
         break;
       case "vram":
         if (gpu) {
-          if (gpu.unified) value = `统一内存 ${formatBytes(m ? m.mem_total : 0)}`;
-          else value = gpu.vram_total > 0 ? `${formatBytes(gpu.vram_used)} / ${formatBytes(gpu.vram_total)}` : "N/A";
+          if (gpu.unified) {
+            const total = m ? m.mem_total : 0;
+            value = simple ? `共享 ${formatBytesCompact(total)}` : `统一内存 ${formatBytes(total)}`;
+          } else {
+            value =
+              gpu.vram_total > 0
+                ? simple
+                  ? `${formatBytesCompact(gpu.vram_used)}/${formatBytesCompact(gpu.vram_total)}`
+                  : `${formatBytes(gpu.vram_used)} / ${formatBytes(gpu.vram_total)}`
+                : "N/A";
+          }
         }
         break;
       case "resolution":
         if (m) {
-          const hz = m.refresh ? ` @ ${m.refresh}Hz` : "";
-          value = `${m.res_w}×${m.res_h}${hz}`;
+          value = simple ? `${m.res_w}×${m.res_h}${m.refresh ? `@${m.refresh}Hz` : ""}` : `${m.res_w}×${m.res_h}${m.refresh ? ` @ ${m.refresh}Hz` : ""}`;
         }
         break;
     }
-    rows.push({ key, label: def.label, value });
+    // 简单模式：短标签；帧时间与分辨率靠单位 / 格式即可辨认，不再加文字
+    if (simple) {
+      label = { fps: "FPS", frametime: "", cpu: "CPU", ram: "RAM", gpu: "GPU", vram: "VRAM", resolution: "" }[key] ?? label;
+    } else if (key === "fps") {
+      label = "帧率";
+    } else if (key === "cpu") {
+      label = "处理器";
+    } else if (key === "gpu") {
+      label = "显卡";
+    }
+    rows.push({ key, label, value });
   }
   return rows;
 }

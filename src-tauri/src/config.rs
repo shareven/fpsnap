@@ -19,7 +19,10 @@ pub struct Config {
     pub corner_radius: u32,
     pub padding: u32,
     pub align: String,
-    pub show_labels: bool,
+    /// "horizontal"：所有项排成一排；"vertical"：每项一行
+    pub layout: String,
+    /// "simple"：短标签 + 紧凑数值；"detailed"：中文标签 + 完整数值
+    pub display: String,
     pub click_through: bool,
     pub always_on_top: bool,
     pub autostart: bool,
@@ -42,16 +45,17 @@ impl Default for Config {
             ],
             x: -1,
             y: -1,
-            width: 240,
-            height: 150,
+            width: 520,
+            height: 40,
             font_size: 14,
             text_color: "#4ade80".into(),
             bg_color: "#000000".into(),
             bg_opacity: 0.55,
             corner_radius: 8,
             padding: 10,
-            align: "left".into(),
-            show_labels: true,
+            align: "center".into(),
+            layout: "horizontal".into(),
+            display: "simple".into(),
             click_through: true,
             always_on_top: true,
             autostart: false,
@@ -81,7 +85,13 @@ impl Config {
         self.corner_radius = self.corner_radius.min(24);
         self.padding = self.padding.min(24);
         if !matches!(self.align.as_str(), "left" | "center" | "right") {
-            self.align = "left".into();
+            self.align = "center".into();
+        }
+        if !matches!(self.layout.as_str(), "horizontal" | "vertical") {
+            self.layout = "horizontal".into();
+        }
+        if !matches!(self.display.as_str(), "simple" | "detailed") {
+            self.display = "simple".into();
         }
         if !is_hex_color(&self.text_color) {
             self.text_color = Self::default().text_color;

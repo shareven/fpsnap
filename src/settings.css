@@ -267,23 +267,55 @@ main {
   font-size: var(--font-size);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
   white-space: nowrap;
-}
-
-.preview .row {
   display: flex;
-  gap: 0.6em;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  align-items: flex-start;
 }
 
-.preview .row.right {
+.preview.left {
+  justify-content: flex-start;
+}
+
+.preview.center {
+  justify-content: center;
+}
+
+.preview.right {
   justify-content: flex-end;
 }
 
-.preview .row.center {
+/* 与 overlay.css 中的 #content / .item 保持一致 */
+.preview .content {
+  display: flex;
+  width: max-content;
+}
+
+.preview .content.horizontal {
+  flex-direction: row;
+  align-items: center;
+  align-self: center;
+  gap: 1.2em;
+}
+
+.preview .content.vertical {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.preview .content.vertical.center .item {
   justify-content: center;
+}
+
+.preview .content.vertical.right .item {
+  justify-content: flex-end;
+}
+
+.preview .item {
+  display: flex;
+  gap: 0.45em;
 }
 
 .preview .k {
