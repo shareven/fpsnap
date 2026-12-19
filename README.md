@@ -1,6 +1,14 @@
-# FPSnap
+<p align="center">
+  <img src="src-tauri/icons/256x256.png" alt="FPSnap 图标" width="112" />
+</p>
 
-![License](https://img.shields.io/badge/License-MIT-green) ![Tauri](https://img.shields.io/badge/Tauri-2-blue) ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)
+<h1 align="center">FPSnap</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/License-MIT-green" alt="License" />
+  <img src="https://img.shields.io/badge/Tauri-2-blue" alt="Tauri" />
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="Platform" />
+</p>
 
 **FPSnap** 是一款基于 [Tauri 2](https://tauri.app) 的游戏内实时监控悬浮窗，常驻在所有窗口最上层，实时显示 **FPS、帧时间、CPU 占用、内存、GPU 占用、显存、显示器分辨率 / 刷新率**。无广告、无后台服务、体积小，开源免费。
 
@@ -26,13 +34,13 @@
 
 ![FPSnap 设置窗口与悬浮窗](docs/screenshot.png)
 
-> 左：设置窗口（含实时预览）；右：置顶悬浮窗（绿色等宽字、半透明黑底、鼠标穿透）。
+> 上：设置窗口（排列方式 / 显示模式 / 外观 / 实时预览）；下：置顶悬浮窗（默认横向一排 + 简单模式，绿色等宽字、半透明黑底、鼠标穿透）。
 
 ## 安装
 
 ### macOS
 
-1. 在 [Releases](../../releases) 下载 `FPSnap_x.x.x_aarch64.dmg`（Apple Silicon）或 `_x64.dmg`（Intel）。
+1. 在 [Releases](../../releases) 下载 `FPSnap_x.x.x_universal.dmg`（Apple Silicon / Intel 通用；本地用 `build.sh` 构建时为 `_aarch64.dmg` / `_x64.dmg`）。
 2. 打开 DMG，将 **FPSnap** 拖入「应用程序」。
 3. 首次启动若提示「无法验证开发者」，请在「应用程序」中 **右键 → 打开**，或执行：
 
