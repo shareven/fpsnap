@@ -143,7 +143,7 @@ export const DEFAULT_CONFIG: Config = {
   gamepad_sensitivity: 1,
   gamepad_deadzone: 0.15,
   gamepad_game_list: [],
-  schema_version: 1,
+  schema_version: 2,
 };
 
 const GB = 1024 ** 3;

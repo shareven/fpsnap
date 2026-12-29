@@ -102,9 +102,28 @@ pub fn match_game_list(foreground: &str, list: &[String]) -> Option<String> {
     }).cloned()
 }
 
+/// 终端、资源管理器等系统程序不是游戏：「添加当前游戏」时跳过它们，
+/// 这样从命令行启动游戏时记下的是游戏窗口而不是终端
+pub(crate) fn is_shell_program(path: &str) -> bool {
+    let normalized = normalize_path(path);
+    let file_name = normalized.rsplit('\\').next().unwrap_or("");
+    matches!(
+        file_name,
+        "explorer.exe"
+            | "conhost.exe"
+            | "openconsole.exe"
+            | "windowsterminal.exe"
+            | "cmd.exe"
+            | "powershell.exe"
+            | "pwsh.exe"
+    )
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::{apply_deadzone, match_game_list, AppHandle, GamepadStatus, Runtime};
+    use super::{
+        apply_deadzone, is_shell_program, match_game_list, AppHandle, GamepadStatus, Runtime,
+    };
     use crate::{config::Config, AppState};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -129,8 +148,8 @@ mod imp {
         XInputGetState, XInputSetState, XINPUT_GAMEPAD, XINPUT_STATE, XINPUT_VIBRATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-        SetCursorPos,
+        GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        GetWindowThreadProcessId, IsZoomed, SetCursorPos, GWL_STYLE, WS_CAPTION,
     };
 
     const TICK: Duration = Duration::from_millis(8);
@@ -519,6 +538,7 @@ mod imp {
 
     /// 窗口是否铺满所在显示器（独占全屏、无边框全屏、浏览器 F11 等）。
     /// 桌面（Progman / WorkerW）本身也是全屏尺寸，必须排除，否则回到桌面时手柄会一直暂停。
+    /// 带标题栏的最大化普通窗口（终端、资源管理器等，任务栏自动隐藏时也会铺满屏幕）同样不算。
     fn is_fullscreen(hwnd: HWND) -> bool {
         let mut class = [0u16; 64];
         let n = unsafe { GetClassNameW(hwnd, &mut class) };
@@ -528,6 +548,12 @@ mod imp {
                 class.as_str(),
                 "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
             ) {
+                return false;
+            }
+        }
+        if unsafe { IsZoomed(hwnd) }.as_bool() {
+            let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) } as u32;
+            if style & WS_CAPTION.0 != 0 {
                 return false;
             }
         }
@@ -613,14 +639,19 @@ mod imp {
             if now - last_fg_check >= FG_CHECK_EVERY {
                 last_fg_check = now;
                 fg.refresh();
-                // 「添加当前游戏」：等用户从设置页切到目标程序后，记下它的 exe 路径
+                // 「添加当前游戏」：等用户从设置页切到目标程序后，记下它的 exe 路径；
+                // 终端 / 资源管理器等系统窗口跳过（用户可能是从命令行启动游戏的），继续等真正的游戏窗口
                 let capture = app.state::<AppState>().gamepad_capture.lock().ok().and_then(|g| *g);
                 if let Some(deadline) = capture {
                     let mut done = false;
                     if now >= deadline {
                         done = true;
                         let _ = app.emit("game-capture-timeout", ());
-                    } else if fg.pid != 0 && fg.pid != std::process::id() && !fg.path.is_empty() {
+                    } else if fg.pid != 0
+                        && fg.pid != std::process::id()
+                        && !fg.path.is_empty()
+                        && !is_shell_program(&fg.path)
+                    {
                         done = true;
                         if let Some(cfg) = add_game_to_config(&app, &fg.path) {
                             let _ = app.emit("game-captured", fg.path.clone());
@@ -758,6 +789,18 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_programs_are_detected_by_file_name() {
+        assert!(is_shell_program("C:\\Windows\\System32\\cmd.exe"));
+        assert!(is_shell_program("C:\\WINDOWS\\system32\\conhost.exe"));
+        assert!(is_shell_program(
+            "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.22_x64\\WindowsTerminal.exe"
+        ));
+        assert!(!is_shell_program("D:\\Games\\game.exe"));
+        assert!(!is_shell_program("C:\\Windows\\System32\\notepad.exe"));
+        assert!(!is_shell_program(""));
+    }
 
     #[test]
     fn deadzone_zeroes_small_deflection_and_rescales_rest() {

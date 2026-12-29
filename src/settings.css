@@ -350,12 +350,10 @@ main {
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  /* 与卡片的灰色区分开：深蓝底，选中项用与主按钮一致的实心绿 */
+  background: #0e1a33;
+  border: 1px solid #263c6b;
   border-radius: 12px;
-  position: sticky;
-  top: 8px;
-  z-index: 5;
 }
 
 .tab {
@@ -374,12 +372,13 @@ main {
 }
 
 .tab:hover {
+  background: rgba(255, 255, 255, 0.06);
   color: var(--text);
 }
 
 .tab.active {
-  background: var(--panel-2);
-  color: var(--accent);
+  background: var(--accent-2);
+  color: #052e16;
 }
 
 .tab-panel {

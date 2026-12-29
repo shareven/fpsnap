@@ -58,7 +58,7 @@ pub const KNOWN_ITEMS: [&str; 8] = [
 pub const ITEMS_VERSION: u32 = 3;
 
 /// 当前配置结构版本
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// 默认显示项：帧率、显卡占用率、显存、显卡温度
 const DEFAULT_ITEMS: [&str; 4] = ["fps", "gpu", "vram", "gputemp"];
@@ -168,11 +168,18 @@ impl Config {
 
     /// 迁移旧版本配置里的默认值变化：
     /// - v1：悬浮窗背景默认不透明度从 55% 降到 35%。仍是旧默认值的配置视为用户没改过，跟着降
+    /// - v2：早期「添加当前游戏」会把切过去的终端 / 资源管理器记成游戏，导致一打开命令行手柄就暂停，
+    ///   升级时把这些条目从游戏名单里清掉
     fn migrate(mut self) -> Self {
         if self.schema_version < 1 {
             if (self.bg_opacity - 0.55).abs() < 1e-6 {
                 self.bg_opacity = Self::default().bg_opacity;
             }
+            self.schema_version = 1;
+        }
+        if self.schema_version < 2 {
+            self.gamepad_game_list
+                .retain(|g| !crate::gamepad::is_shell_program(g));
             self.schema_version = SCHEMA_VERSION;
         }
         self
@@ -341,5 +348,27 @@ mod tests {
         let cfg = cfg.migrate();
         assert!((cfg.bg_opacity - 0.8).abs() < 1e-9);
         assert_eq!(cfg.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn shell_programs_are_removed_from_game_list_on_upgrade() {
+        let mut cfg = Config::default();
+        cfg.schema_version = 1;
+        cfg.gamepad_game_list = vec![
+            "D:\\Games\\a.exe".into(),
+            "C:\\Windows\\System32\\cmd.exe".into(),
+            "C:\\Program Files\\PowerShell\\7\\pwsh.exe".into(),
+        ];
+        let cfg = cfg.migrate();
+        assert_eq!(cfg.gamepad_game_list, vec!["D:\\Games\\a.exe"]);
+        assert_eq!(cfg.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn game_list_is_untouched_once_migrated() {
+        let mut cfg = Config::default();
+        cfg.gamepad_game_list = vec!["cmd.exe".into()];
+        let cfg = cfg.clone().migrate();
+        assert_eq!(cfg.gamepad_game_list, vec!["cmd.exe"]);
     }
 }
