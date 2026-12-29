@@ -78,6 +78,11 @@ BUNDLE_DIR="$TARGET_DIR/release/bundle"
 
 ARTIFACTS=()
 while IFS= read -r -d '' f; do
+  # tauri 打出的 MSI 文件名带语言后缀（_en-US），去掉，与 Release 附件名一致
+  if [[ "$f" == *_en-US.msi ]]; then
+    mv -f "$f" "${f%_en-US.msi}.msi"
+    f="${f%_en-US.msi}.msi"
+  fi
   ARTIFACTS+=("$f")
 done < <(find "$BUNDLE_DIR" -type f \( -name "*.exe" -o -name "*.msi" \) -print0)
 

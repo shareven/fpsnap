@@ -43,7 +43,7 @@
 在 [Releases](../../releases) 下载：
 
 - `FPSnap_x.x.x_x64-setup.exe` —— NSIS 安装包（推荐，按当前用户安装）
-- `FPSnap_x.x.x_x64_en-US.msi` —— MSI 安装包
+- `FPSnap_x.x.x_x64.msi` —— MSI 安装包
 
 首次安装若系统缺少 WebView2 Runtime，安装包会自动引导下载安装。
 
@@ -135,7 +135,7 @@ Back + Start 长按是**临时**手动开关，优先级高于上面三条（例
 脚本会自动安装依赖、下载 PresentMon、编译并生成安装包，然后复制到 **桌面**：
 
 - `FPSnap_x.x.x_x64-setup.exe`（NSIS）
-- `FPSnap_x.x.x_x64_en-US.msi`（MSI）
+- `FPSnap_x.x.x_x64.msi`（MSI）
 
 常用参数：
 
