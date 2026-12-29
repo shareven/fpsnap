@@ -345,6 +345,123 @@ main {
   color: #f59e0b;
 }
 
+/* ---------- 卡片标题右侧的状态文字（手柄状态） ---------- */
+.status-line {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-line.ok {
+  color: var(--accent);
+}
+
+.status-line.warn {
+  color: #f59e0b;
+}
+
+/* ---------- 手柄键位表 ---------- */
+.keymap {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.keymap th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 4px 8px;
+}
+
+.keymap td {
+  padding: 5px 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+}
+
+.keymap td:nth-child(odd) {
+  color: var(--accent);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* ---------- 游戏名单 ---------- */
+.gamelist-field {
+  margin-top: 16px;
+}
+
+.gamelist-add {
+  display: flex;
+  gap: 8px;
+}
+
+.gamelist-add input {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #0f172a;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.gamelist-add input:focus {
+  border-color: var(--accent);
+}
+
+.gamelist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gamelist:empty {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #0f172a;
+  font-size: 12px;
+  font-family: Consolas, "Cascadia Mono", "Courier New", monospace;
+}
+
+.chip-x {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.chip-x:hover {
+  color: #f87171;
+  background: var(--panel-2);
+}
+
 /* ---------- 顶部版本 / 更新小卡片 ---------- */
 .card.compact {
   display: flex;

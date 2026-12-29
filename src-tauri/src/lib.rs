@@ -1,6 +1,7 @@
 mod config;
 mod display;
 mod fps_win;
+mod gamepad;
 mod gpu;
 mod metrics;
 mod win_autostart;
@@ -13,7 +14,7 @@ use std::{
 };
 
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Runtime, State, WindowEvent,
 };
@@ -26,6 +27,10 @@ const AUTOSTART_ARG: &str = "--autostart";
 pub struct AppState {
     pub cfg: Mutex<Config>,
     pub edit_mode: Mutex<bool>,
+    /// 手柄线程维护的最新状态；其中 `manual` 是手柄上 Back + Start 的手动开关
+    pub gamepad: Mutex<gamepad::GamepadStatus>,
+    /// 托盘「手柄控制鼠标」勾选项，用于和设置页 / 手柄手动开关保持同步
+    pub gamepad_menu: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 #[derive(serde::Serialize)]
@@ -57,18 +62,31 @@ fn get_app_info() -> AppInfo {
 }
 
 #[tauri::command]
+fn get_gamepad_status(state: State<'_, AppState>) -> gamepad::GamepadStatus {
+    state.gamepad.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+#[tauri::command]
 fn set_config<R: Runtime>(app: tauri::AppHandle<R>, state: State<'_, AppState>, config: Config) -> Result<()> {
     let mut cfg = config.sanitized();
     // 「恢复默认位置」：负坐标表示自动放到主显示器顶部正中间，解析后固化
     if cfg.x < 0 || cfg.y < 0 {
         place_top_center(&app, &mut cfg);
     }
-    let prev_autostart = {
+    let (prev_autostart, gamepad_switch_changed) = {
         let mut guard = state.cfg.lock().map_err(|e| e.to_string())?;
         let prev = guard.autostart;
+        let changed = guard.gamepad_enabled != cfg.gamepad_enabled;
         *guard = cfg.clone();
-        prev
+        (prev, changed)
     };
+    // 设置页里改了手柄总开关：以这次显式操作为准，清掉手柄上的手动开关
+    if gamepad_switch_changed {
+        if let Ok(mut g) = state.gamepad.lock() {
+            g.manual = None;
+        }
+    }
+    sync_gamepad_menu(&app, cfg.gamepad_enabled);
     let editing = *state.edit_mode.lock().map_err(|e| e.to_string())?;
     apply_overlay(&app, &cfg, editing, false).map_err(|e| e.to_string())?;
     if prev_autostart != cfg.autostart {
@@ -137,6 +155,37 @@ fn persist<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config) -> Result<()> {
 
 fn sync_autostart(enable: bool) -> Result<()> {
     win_autostart::set(enable)
+}
+
+/// 托盘菜单「手柄控制鼠标」勾选状态跟随总开关
+fn sync_gamepad_menu<R: Runtime>(app: &tauri::AppHandle<R>, enabled: bool) {
+    let item = app
+        .state::<AppState>()
+        .gamepad_menu
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+    if let Some(item) = item {
+        let _ = item.set_checked(enabled);
+    }
+}
+
+/// 托盘菜单切换手柄控制：直接改总开关并持久化；手动开关随之清空，以这次显式操作为准
+fn set_gamepad_enabled<R: Runtime>(app: &tauri::AppHandle<R>, enabled: bool) {
+    let state = app.state::<AppState>();
+    let cfg = {
+        let Ok(mut guard) = state.cfg.lock() else {
+            return;
+        };
+        guard.gamepad_enabled = enabled;
+        guard.clone()
+    };
+    if let Ok(mut g) = state.gamepad.lock() {
+        g.manual = None;
+    }
+    sync_gamepad_menu(app, enabled);
+    let _ = persist(app, &cfg);
+    let _ = app.emit("config-changed", cfg);
 }
 
 /// 把配置应用到悬浮窗窗口（位置 / 大小 / 置顶 / 鼠标穿透）。
@@ -217,12 +266,22 @@ fn toggle_overlay<R: Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-fn build_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let toggle = MenuItem::with_id(app, "toggle", "显示 / 隐藏悬浮窗", true, None::<&str>)?;
+    let gamepad_enabled = app
+        .state::<AppState>()
+        .cfg
+        .lock()
+        .map(|c| c.gamepad_enabled)
+        .unwrap_or(true);
+    let gamepad = CheckMenuItem::with_id(app, "gamepad", "手柄控制鼠标", true, gamepad_enabled, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "打开设置…", true, None::<&str>)?;
     let update = MenuItem::with_id(app, "update", "检查更新…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "退出 FPSnap", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&toggle, &settings, &update, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(app, &[&toggle, &gamepad, &settings, &update, &PredefinedMenuItem::separator(app)?, &quit])?;
+    if let Ok(mut slot) = app.state::<AppState>().gamepad_menu.lock() {
+        *slot = Some(gamepad);
+    }
 
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
@@ -230,6 +289,16 @@ fn build_tray<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
         .tooltip("FPSnap")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_overlay(app),
+            "gamepad" => {
+                // 以配置里的值为准翻转，而不是菜单项当前的勾选状态（点击时系统已自动翻转过一次）
+                let enabled = app
+                    .state::<AppState>()
+                    .cfg
+                    .lock()
+                    .map(|c| !c.gamepad_enabled)
+                    .unwrap_or(true);
+                set_gamepad_enabled(app, enabled);
+            }
             "settings" => show_main(app),
             "update" => {
                 show_main(app);
@@ -312,11 +381,14 @@ pub fn run() {
         .manage(AppState {
             cfg: Mutex::new(Config::default()),
             edit_mode: Mutex::new(false),
+            gamepad: Mutex::new(gamepad::initial_status()),
+            gamepad_menu: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
             get_overlay_visible,
             get_app_info,
+            get_gamepad_status,
             set_config,
             save_geometry,
             set_edit_mode,
@@ -365,6 +437,7 @@ pub fn run() {
             build_tray(&handle)?;
             spawn_metrics_collector(handle.clone());
             fps_win::spawn(handle.clone());
+            gamepad::spawn(handle.clone());
             Ok(())
         })
         .on_window_event(|window, event| {

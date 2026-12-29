@@ -28,6 +28,47 @@ export interface Config {
   /** 监控项列表版本号，由后端维护，前端原样回传 */
   items_version: number;
   interval_ms: number;
+  /** 手柄控制鼠标总开关（Xbox 手柄） */
+  gamepad_enabled: boolean;
+  /** 前台是全屏窗口时自动暂停手柄控制 */
+  gamepad_fullscreen_rule: boolean;
+  /** 摇杆移鼠标的灵敏度倍率 */
+  gamepad_sensitivity: number;
+  /** 摇杆死区 0 – 0.5 */
+  gamepad_deadzone: number;
+  /** 前台进程命中名单时暂停手柄控制：exe 名或完整路径 */
+  gamepad_game_list: string[];
+}
+
+/** 与 Rust 端 `GamepadStatus` 一一对应 */
+export interface GamepadStatus {
+  supported: boolean;
+  connected: boolean;
+  enabled: boolean;
+  active: boolean;
+  /** Back + Start 长按的手动开关：null 跟随自动规则 */
+  manual: boolean | null;
+  reason: string;
+  detail: string;
+}
+
+/** 设置页手柄状态一行的文案 */
+export function gamepadStatusText(s: GamepadStatus): string {
+  if (!s.supported) return "当前平台不支持手柄控制";
+  if (!s.connected) return "未检测到手柄（Xbox 手柄请用 USB 连接或 Xbox 无线适配器配对）";
+  const manual = s.manual === null ? "" : s.manual ? "，手动开启" : "，手动关闭";
+  switch (s.reason) {
+    case "ok":
+      return `手柄已连接，正在控制鼠标${manual}`;
+    case "game":
+      return `已暂停：前台是游戏名单中的 ${s.detail || "程序"}${manual}`;
+    case "fullscreen":
+      return `已暂停：前台是全屏窗口${manual}`;
+    case "disabled":
+      return s.manual === false ? "已通过手柄关闭（长按 Back + Start 恢复）" : "已关闭";
+    default:
+      return "未检测到手柄";
+  }
 }
 
 /** 当前正在使用的显卡（后端只上报一块） */
@@ -95,6 +136,11 @@ export const DEFAULT_CONFIG: Config = {
   autostart: true,
   items_version: 2,
   interval_ms: 1000,
+  gamepad_enabled: true,
+  gamepad_fullscreen_rule: true,
+  gamepad_sensitivity: 1,
+  gamepad_deadzone: 0.15,
+  gamepad_game_list: [],
 };
 
 const GB = 1024 ** 3;

@@ -10,8 +10,10 @@ import {
   itemHtml,
   overlayStyleVars,
   startFpsSource,
+  gamepadStatusText,
   type Config,
   type FpsStatus,
+  type GamepadStatus,
   type Metrics,
 } from "./shared";
 import { scheduleUpdateCheck, updater } from "./updater";
@@ -95,6 +97,40 @@ app.innerHTML = `
   </section>
 
   <section class="card">
+    <div class="card-head">
+      <h2>手柄控制鼠标</h2>
+      <span class="status-line" id="gamepad-status"></span>
+    </div>
+    <div class="checks">
+      <label class="check"><input type="checkbox" data-k="gamepad_enabled" /> 启用手柄控制鼠标（Xbox 手柄，默认键位开箱即用）</label>
+      <label class="check"><input type="checkbox" data-k="gamepad_fullscreen_rule" /> 前台是全屏窗口时自动暂停</label>
+    </div>
+    <div class="grid">
+      <label class="field"><span>摇杆灵敏度 <em class="val" data-val="gamepad_sensitivity"></em></span><input type="range" data-k="gamepad_sensitivity" min="3" max="30" step="1" /></label>
+      <label class="field"><span>摇杆死区 <em class="val" data-val="gamepad_deadzone"></em></span><input type="range" data-k="gamepad_deadzone" min="0" max="50" step="1" /></label>
+    </div>
+    <table class="keymap">
+      <thead><tr><th>手柄</th><th>作用</th><th>手柄</th><th>作用</th></tr></thead>
+      <tbody>
+        <tr><td>左摇杆</td><td>移动鼠标（LT 减速 / RT 加速）</td><td>右摇杆</td><td>滚轮上下 / 左右</td></tr>
+        <tr><td>A</td><td>鼠标左键</td><td>B</td><td>鼠标右键</td></tr>
+        <tr><td>X</td><td>回车</td><td>Y</td><td>Win 键</td></tr>
+        <tr><td>LB / RB</td><td>浏览器后退 / 前进</td><td>按下左摇杆</td><td>鼠标中键</td></tr>
+        <tr><td>十字键</td><td>方向键</td><td>Back + Start 长按 1 秒</td><td>开 / 关手柄控制</td></tr>
+      </tbody>
+    </table>
+    <div class="field gamelist-field">
+      <span>游戏名单：前台是这些程序时暂停手柄控制，可填 exe 名（如 game.exe）或完整路径 / 目录</span>
+      <div class="gamelist-add">
+        <input type="text" id="game-add" placeholder="例如 game.exe" />
+        <button class="btn" id="btn-game-add">添加</button>
+      </div>
+      <div id="game-list" class="gamelist"></div>
+    </div>
+    <p class="muted">前台切回桌面或普通窗口后自动恢复。托盘右键菜单也可一键开关。</p>
+  </section>
+
+  <section class="card">
     <div class="card-head"><h2>系统</h2></div>
     <label class="check"><input type="checkbox" data-k="autostart" /> 开机自动启动（登录后仅在托盘运行）</label>
   </section>
@@ -117,6 +153,9 @@ const preview = $("#preview") as HTMLDivElement;
 const toast = $("#toast") as HTMLDivElement;
 const fpsStatus = $("#fps-status") as HTMLParagraphElement;
 const updateNote = $("#update-note") as HTMLSpanElement;
+const gamepadStatusEl = $("#gamepad-status") as HTMLSpanElement;
+const gameListEl = $("#game-list") as HTMLDivElement;
+const gameAddInput = $("#game-add") as HTMLInputElement;
 
 function showToast(msg: string) {
   toast.textContent = msg;
@@ -137,6 +176,25 @@ function commit(immediate = false) {
 }
 
 // ---- 表单同步 ----
+/** 滑块只能存整数：不透明度 / 死区按 0–100 存，灵敏度按 0.3–3.0 存成 3–30 */
+function sliderToValue(k: string, v: number): number {
+  if (k === "bg_opacity" || k === "gamepad_deadzone") return v / 100;
+  if (k === "gamepad_sensitivity") return v / 10;
+  return v;
+}
+
+function valueToSlider(k: string, v: number): number {
+  if (k === "bg_opacity" || k === "gamepad_deadzone") return Math.round(v * 100);
+  if (k === "gamepad_sensitivity") return Math.round(v * 10);
+  return v;
+}
+
+function formatValue(k: string, v: number): string {
+  if (k === "bg_opacity" || k === "gamepad_deadzone") return `${Math.round(v * 100)}%`;
+  if (k === "gamepad_sensitivity") return `${v.toFixed(1)}×`;
+  return `${v}${k === "corner_radius" || k === "padding" ? "px" : ""}`;
+}
+
 function readInput(el: HTMLInputElement | HTMLSelectElement) {
   if (!cfg) return;
   const k = el.dataset.k as keyof Config;
@@ -144,7 +202,7 @@ function readInput(el: HTMLInputElement | HTMLSelectElement) {
     (cfg as unknown as Record<string, unknown>)[k] = el.checked;
   } else if (el instanceof HTMLInputElement && el.type === "range") {
     const v = Number(el.value);
-    (cfg as unknown as Record<string, unknown>)[k] = k === "bg_opacity" ? v / 100 : v;
+    (cfg as unknown as Record<string, unknown>)[k] = sliderToValue(k, v);
   } else if (el instanceof HTMLInputElement && el.type === "number") {
     const v = Number(el.value);
     if (!Number.isFinite(v)) return;
@@ -163,7 +221,7 @@ function writeInput(el: HTMLInputElement | HTMLSelectElement) {
   const k = el.dataset.k as keyof Config;
   const v = cfg[k];
   if (el instanceof HTMLInputElement && el.type === "checkbox") el.checked = Boolean(v);
-  else if (k === "bg_opacity") el.value = String(Math.round(Number(v) * 100));
+  else if (el instanceof HTMLInputElement && el.type === "range") el.value = String(valueToSlider(k, Number(v)));
   else el.value = String(v);
 }
 
@@ -171,7 +229,7 @@ function updateVals() {
   if (!cfg) return;
   for (const em of app.querySelectorAll<HTMLElement>("[data-val]")) {
     const k = em.dataset.val as keyof Config;
-    em.textContent = k === "bg_opacity" ? `${Math.round(Number(cfg[k]) * 100)}%` : `${cfg[k]}${k === "corner_radius" || k === "padding" ? "px" : ""}`;
+    em.textContent = formatValue(k, Number(cfg[k]));
   }
 }
 
@@ -182,6 +240,39 @@ function syncForm() {
   updateVals();
   updateButtons();
   updatePreview();
+  renderGameList();
+}
+
+// ---- 手柄 ----
+function renderGamepadStatus(s: GamepadStatus) {
+  gamepadStatusEl.textContent = gamepadStatusText(s);
+  gamepadStatusEl.classList.toggle("ok", s.connected && s.active);
+  gamepadStatusEl.classList.toggle("warn", s.connected && !s.active);
+}
+
+function renderGameList() {
+  if (!cfg) return;
+  gameListEl.innerHTML = cfg.gamepad_game_list
+    .map((g, i) => `<span class="chip">${escapeHtml(g)}<button class="chip-x" data-game-index="${i}" title="移除">×</button></span>`)
+    .join("");
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+function addGame() {
+  if (!cfg) return;
+  const entry = gameAddInput.value.trim().replace(/^"|"$/g, "");
+  gameAddInput.value = "";
+  if (!entry) return;
+  if (cfg.gamepad_game_list.some((g) => g.toLowerCase() === entry.toLowerCase())) {
+    showToast("名单里已经有了");
+    return;
+  }
+  cfg.gamepad_game_list = [...cfg.gamepad_game_list, entry];
+  renderGameList();
+  commit(true);
 }
 
 function updateButtons() {
@@ -216,6 +307,18 @@ $("#btn-overlay").addEventListener("click", () => {
   void invoke("set_overlay_visible", { visible: !overlayVisible });
 });
 $("#btn-edit").addEventListener("click", () => void invoke("set_edit_mode", { enabled: !editing }));
+$("#btn-game-add").addEventListener("click", addGame);
+gameAddInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") addGame();
+});
+gameListEl.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-game-index]");
+  if (!btn || !cfg) return;
+  const i = Number(btn.dataset.gameIndex);
+  cfg.gamepad_game_list = cfg.gamepad_game_list.filter((_, idx) => idx !== i);
+  renderGameList();
+  commit(true);
+});
 $("#btn-reset").addEventListener("click", () => {
   if (!cfg) return;
   Object.assign(cfg, { x: DEFAULT_CONFIG.x, y: DEFAULT_CONFIG.y, width: DEFAULT_CONFIG.width, height: DEFAULT_CONFIG.height });
@@ -246,6 +349,8 @@ listen<FpsStatus>("fps-status", (e) => {
   fpsStatus.textContent = FPS_STATUS_TEXT[e.payload] ?? "";
   fpsStatus.classList.toggle("warn", e.payload !== "ok" && e.payload !== "idle");
 });
+listen<GamepadStatus>("gamepad-state", (e) => renderGamepadStatus(e.payload));
+void invoke<GamepadStatus>("get_gamepad_status").then(renderGamepadStatus);
 
 // ---- 更新检查（GitHub Release）----
 const btnUpdate = $("#btn-update") as HTMLButtonElement;

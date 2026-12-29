@@ -29,6 +29,16 @@ pub struct Config {
     /// 监控项列表的版本号，用于给旧配置补上新监控项
     pub items_version: u32,
     pub interval_ms: u64,
+    /// 手柄控制鼠标总开关（Xbox 手柄在非游戏时充当鼠标 / 键盘）
+    pub gamepad_enabled: bool,
+    /// 前台窗口是全屏（独占或无边框全屏）时自动暂停手柄控制
+    pub gamepad_fullscreen_rule: bool,
+    /// 手柄摇杆移鼠标的灵敏度倍率（1.0 为默认）
+    pub gamepad_sensitivity: f64,
+    /// 摇杆死区（0.0 – 0.5）
+    pub gamepad_deadzone: f64,
+    /// 游戏名单：前台进程路径命中其中任一项（exe 名或完整路径）时暂停手柄控制
+    pub gamepad_game_list: Vec<String>,
 }
 
 pub const KNOWN_ITEMS: [&str; 8] = [
@@ -81,6 +91,11 @@ impl Default for Config {
             autostart: true,
             items_version: ITEMS_VERSION,
             interval_ms: 1000,
+            gamepad_enabled: true,
+            gamepad_fullscreen_rule: true,
+            gamepad_sensitivity: 1.0,
+            gamepad_deadzone: 0.15,
+            gamepad_game_list: Vec::new(),
         }
     }
 }
@@ -120,6 +135,16 @@ impl Config {
             self.bg_color = Self::default().bg_color;
         }
         self.interval_ms = self.interval_ms.clamp(500, 5000);
+        self.gamepad_sensitivity = sanitize_finite(self.gamepad_sensitivity, 1.0).clamp(0.3, 3.0);
+        self.gamepad_deadzone = sanitize_finite(self.gamepad_deadzone, 0.15).clamp(0.0, 0.5);
+        let mut games: Vec<String> = Vec::new();
+        for g in self.gamepad_game_list.drain(..) {
+            let g = g.trim().trim_matches('"').to_string();
+            if !g.is_empty() && !games.iter().any(|x| x.as_str().eq_ignore_ascii_case(g.as_str())) {
+                games.push(g);
+            }
+        }
+        self.gamepad_game_list = games;
         self
     }
 
@@ -177,6 +202,15 @@ impl Config {
 
 fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// 来自前端 / 配置文件的浮点数可能是 NaN 或无穷，非法时退回默认值
+fn sanitize_finite(v: f64, default: f64) -> f64 {
+    if v.is_finite() {
+        v
+    } else {
+        default
+    }
 }
 
 /// 忽略顺序比较两个监控项列表是否一致
@@ -247,5 +281,26 @@ mod tests {
         cfg.items = vec!["fps".into(), "bogus".into(), "cpu".into()];
         let cfg = cfg.sanitized();
         assert_eq!(cfg.items, vec!["fps", "cpu"]);
+    }
+
+    #[test]
+    fn gamepad_defaults_are_on_and_sane() {
+        let cfg = Config::default();
+        assert!(cfg.gamepad_enabled);
+        assert!(cfg.gamepad_fullscreen_rule);
+        assert!((cfg.gamepad_deadzone - 0.15).abs() < 1e-9);
+        assert!(cfg.gamepad_game_list.is_empty());
+    }
+
+    #[test]
+    fn gamepad_settings_are_sanitized() {
+        let mut cfg = Config::default();
+        cfg.gamepad_sensitivity = f64::NAN;
+        cfg.gamepad_deadzone = 9.0;
+        cfg.gamepad_game_list = vec!["  ".into(), " Game.exe ".into(), "game.exe".into(), "\"D:\\G\\a.exe\"".into()];
+        let cfg = cfg.sanitized();
+        assert_eq!(cfg.gamepad_sensitivity, 1.0);
+        assert_eq!(cfg.gamepad_deadzone, 0.5);
+        assert_eq!(cfg.gamepad_game_list, vec!["Game.exe", "D:\\G\\a.exe"]);
     }
 }
