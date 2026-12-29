@@ -432,6 +432,21 @@ main {
   display: none;
 }
 
+/* 「添加当前游戏」等待切换时的提示 */
+.capture-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.capture-status:empty {
+  display: none;
+}
+
+.capture-status.warn {
+  color: #f59e0b;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;

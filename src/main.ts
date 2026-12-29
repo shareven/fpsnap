@@ -116,15 +116,17 @@ app.innerHTML = `
         <tr><td>A</td><td>鼠标左键</td><td>B</td><td>鼠标右键</td></tr>
         <tr><td>X</td><td>回车</td><td>Y</td><td>Win 键</td></tr>
         <tr><td>LB / RB</td><td>浏览器后退 / 前进</td><td>按下左摇杆</td><td>鼠标中键</td></tr>
-        <tr><td>十字键</td><td>方向键</td><td>Back + Start 长按 1 秒</td><td>开 / 关手柄控制</td></tr>
+        <tr><td>十字键</td><td>方向键</td><td>Back + Start（Xbox 键两侧的小键）长按 1 秒</td><td>开 / 关手柄控制</td></tr>
       </tbody>
     </table>
     <div class="field gamelist-field">
-      <span>游戏名单：前台是这些程序时暂停手柄控制，可填 exe 名（如 game.exe）或完整路径 / 目录</span>
+      <span>游戏名单：前台是这些程序时暂停手柄控制。点「添加当前游戏」后在 8 秒内切到游戏窗口即可自动记录；也可以手动填 exe 名（如 game.exe）或完整路径 / 目录</span>
       <div class="gamelist-add">
         <input type="text" id="game-add" placeholder="例如 game.exe" />
         <button class="btn" id="btn-game-add">添加</button>
+        <button class="btn primary" id="btn-game-capture">添加当前游戏</button>
       </div>
+      <div id="game-capture-status" class="capture-status"></div>
       <div id="game-list" class="gamelist"></div>
     </div>
     <p class="muted">前台切回桌面或普通窗口后自动恢复。托盘右键菜单也可一键开关。</p>
@@ -156,6 +158,8 @@ const updateNote = $("#update-note") as HTMLSpanElement;
 const gamepadStatusEl = $("#gamepad-status") as HTMLSpanElement;
 const gameListEl = $("#game-list") as HTMLDivElement;
 const gameAddInput = $("#game-add") as HTMLInputElement;
+const gameCaptureBtn = $("#btn-game-capture") as HTMLButtonElement;
+const gameCaptureStatus = $("#game-capture-status") as HTMLDivElement;
 
 function showToast(msg: string) {
   toast.textContent = msg;
@@ -275,6 +279,27 @@ function addGame() {
   commit(true);
 }
 
+// 「添加当前游戏」：后端开始监听前台切换，用户切到游戏窗口后由手柄线程捕获并推送 game-captured
+let captureTimer: number | undefined;
+function startCapture() {
+  void invoke("capture_foreground_game")
+    .then(() => {
+      gameCaptureBtn.disabled = true;
+      gameCaptureStatus.textContent = "请在 8 秒内切换到游戏窗口…";
+      gameCaptureStatus.classList.add("warn");
+      window.clearTimeout(captureTimer);
+      captureTimer = window.setTimeout(resetCapture, 9000);
+    })
+    .catch((e) => showToast(String(e)));
+}
+
+function resetCapture() {
+  window.clearTimeout(captureTimer);
+  gameCaptureBtn.disabled = false;
+  gameCaptureStatus.textContent = "";
+  gameCaptureStatus.classList.remove("warn");
+}
+
 function updateButtons() {
   $("#btn-overlay").textContent = overlayVisible ? "隐藏悬浮窗" : "显示悬浮窗";
   $("#btn-edit").textContent = editing ? "完成调整 (Esc)" : "调整位置 / 大小";
@@ -308,6 +333,7 @@ $("#btn-overlay").addEventListener("click", () => {
 });
 $("#btn-edit").addEventListener("click", () => void invoke("set_edit_mode", { enabled: !editing }));
 $("#btn-game-add").addEventListener("click", addGame);
+$("#btn-game-capture").addEventListener("click", startCapture);
 gameAddInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") addGame();
 });
@@ -351,6 +377,15 @@ listen<FpsStatus>("fps-status", (e) => {
 });
 listen<GamepadStatus>("gamepad-state", (e) => renderGamepadStatus(e.payload));
 void invoke<GamepadStatus>("get_gamepad_status").then(renderGamepadStatus);
+listen<string>("game-captured", (e) => {
+  const existed = cfg?.gamepad_game_list.some((g) => g.toLowerCase() === e.payload.toLowerCase());
+  resetCapture();
+  showToast(existed ? "名单里已经有了" : "已添加当前游戏");
+});
+listen<null>("game-capture-timeout", () => {
+  resetCapture();
+  showToast("没有切换到其他窗口，已取消");
+});
 
 // ---- 更新检查（GitHub Release）----
 const btnUpdate = $("#btn-update") as HTMLButtonElement;

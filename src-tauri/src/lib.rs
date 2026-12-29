@@ -31,7 +31,12 @@ pub struct AppState {
     pub gamepad: Mutex<gamepad::GamepadStatus>,
     /// 托盘「手柄控制鼠标」勾选项，用于和设置页 / 手柄手动开关保持同步
     pub gamepad_menu: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    /// 「添加当前游戏」：Some(截止时间) 表示正在等用户切到目标程序，由手柄线程捕获并清空
+    pub gamepad_capture: Mutex<Option<std::time::Instant>>,
 }
+
+/// 「添加当前游戏」最多等待多久
+const GAME_CAPTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 
 #[derive(serde::Serialize)]
 struct AppInfo {
@@ -64,6 +69,17 @@ fn get_app_info() -> AppInfo {
 #[tauri::command]
 fn get_gamepad_status(state: State<'_, AppState>) -> gamepad::GamepadStatus {
     state.gamepad.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 「添加当前游戏」：开始等待用户切换到目标程序，之后由手柄线程捕获前台进程路径并写入游戏名单
+#[tauri::command]
+fn capture_foreground_game(state: State<'_, AppState>) -> Result<()> {
+    if !cfg!(windows) {
+        return Err("当前平台不支持手柄控制".into());
+    }
+    *state.gamepad_capture.lock().map_err(|e| e.to_string())? =
+        Some(std::time::Instant::now() + GAME_CAPTURE_TIMEOUT);
+    Ok(())
 }
 
 #[tauri::command]
@@ -148,7 +164,7 @@ fn config_dir<R: Runtime>(app: &tauri::AppHandle<R>) -> std::result::Result<std:
     app.path().app_config_dir()
 }
 
-fn persist<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config) -> Result<()> {
+pub(crate) fn persist<R: Runtime>(app: &tauri::AppHandle<R>, cfg: &Config) -> Result<()> {
     let dir = config_dir(app).map_err(|e| e.to_string())?;
     cfg.save(&dir)
 }
@@ -383,12 +399,14 @@ pub fn run() {
             edit_mode: Mutex::new(false),
             gamepad: Mutex::new(gamepad::initial_status()),
             gamepad_menu: Mutex::new(None),
+            gamepad_capture: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
             get_overlay_visible,
             get_app_info,
             get_gamepad_status,
+            capture_foreground_game,
             set_config,
             save_geometry,
             set_edit_mode,

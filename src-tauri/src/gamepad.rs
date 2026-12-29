@@ -558,6 +558,22 @@ mod imp {
         }
     }
 
+    /// 把捕获到的前台程序路径写进游戏名单并持久化；已在名单里则不重复添加
+    fn add_game_to_config<R: Runtime>(app: &AppHandle<R>, path: &str) -> Option<Config> {
+        let state = app.state::<AppState>();
+        let cfg = {
+            let Ok(mut guard) = state.cfg.lock() else {
+                return None;
+            };
+            if !guard.gamepad_game_list.iter().any(|g| g.eq_ignore_ascii_case(path)) {
+                guard.gamepad_game_list.push(path.to_string());
+            }
+            guard.clone()
+        };
+        crate::persist(app, &cfg).ok()?;
+        Some(cfg)
+    }
+
     fn run<R: Runtime>(app: AppHandle<R>) {
         let mut prev_buttons = 0u16;
         let mut fg = Foreground::new();
@@ -589,6 +605,26 @@ mod imp {
             if now - last_fg_check >= FG_CHECK_EVERY {
                 last_fg_check = now;
                 fg.refresh();
+                // 「添加当前游戏」：等用户从设置页切到目标程序后，记下它的 exe 路径
+                let capture = app.state::<AppState>().gamepad_capture.lock().ok().and_then(|g| *g);
+                if let Some(deadline) = capture {
+                    let mut done = false;
+                    if now >= deadline {
+                        done = true;
+                        let _ = app.emit("game-capture-timeout", ());
+                    } else if fg.pid != 0 && fg.pid != std::process::id() && !fg.path.is_empty() {
+                        done = true;
+                        if let Some(cfg) = add_game_to_config(&app, &fg.path) {
+                            let _ = app.emit("game-captured", fg.path.clone());
+                            let _ = app.emit("config-changed", cfg);
+                        }
+                    }
+                    if done {
+                        if let Ok(mut slot) = app.state::<AppState>().gamepad_capture.lock() {
+                            *slot = None;
+                        }
+                    }
+                }
             }
 
             // Back + Start 长按：手动开关，震动一下作为反馈
