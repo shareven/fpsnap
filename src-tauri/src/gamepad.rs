@@ -138,13 +138,11 @@ mod imp {
     const FG_CHECK_EVERY: Duration = Duration::from_millis(250);
     /// Back + Start 长按多久触发手动开关
     const TOGGLE_HOLD: Duration = Duration::from_millis(1000);
-    /// 手动开关成功后的震动时长
-    const TOGGLE_RUMBLE: Duration = Duration::from_millis(150);
     /// 十字键连发：按住多久开始连发、连发间隔
     const KEY_REPEAT_DELAY: Duration = Duration::from_millis(350);
     const KEY_REPEAT_INTERVAL: Duration = Duration::from_millis(60);
     /// 灵敏度 1.0、摇杆满偏移时的鼠标速度（像素 / 秒）
-    const BASE_SPEED_PX: f64 = 1800.0;
+    const BASE_SPEED_PX: f64 = 2200.0;
     /// 右摇杆满偏移时每秒滚动的格数
     const BASE_WHEEL_NOTCHES: f64 = 4.0;
     const WHEEL_DELTA: f64 = 120.0;
@@ -440,6 +438,16 @@ mod imp {
         }
     }
 
+    /// 手动开关生效时满功率震两下（各 180 ms），比震一下更容易察觉
+    fn queue_rumble_twice(queue: &mut Vec<(Instant, u32, u16)>, idx: u32, now: Instant) {
+        const ON: Duration = Duration::from_millis(180);
+        const GAP: Duration = Duration::from_millis(80);
+        queue.push((now, idx, u16::MAX));
+        queue.push((now + ON, idx, 0));
+        queue.push((now + ON + GAP, idx, u16::MAX));
+        queue.push((now + ON + GAP + ON, idx, 0));
+    }
+
     // ---------------- 前台窗口 ----------------
 
     struct Foreground {
@@ -580,7 +588,7 @@ mod imp {
         let mut last_fg_check = Instant::now();
         let mut hold_since: Option<Instant> = None;
         let mut hold_latched = false;
-        let mut rumble_until: Option<(u32, Instant)> = None;
+        let mut rumble_queue: Vec<(Instant, u32, u16)> = Vec::new();
         let mut out = Output::default();
         let mut was_active = false;
         let mut last_tick = Instant::now();
@@ -636,8 +644,7 @@ mod imp {
                         hold_since = None;
                         toggle_manual(&app);
                         if let Some((_, idx)) = &pad {
-                            rumble(*idx, 40000, 40000);
-                            rumble_until = Some((*idx, now + TOGGLE_RUMBLE));
+                            queue_rumble_twice(&mut rumble_queue, *idx, now);
                         }
                     }
                 }
@@ -645,10 +652,14 @@ mod imp {
                 hold_since = None;
                 hold_latched = false;
             }
-            if let Some((idx, until)) = rumble_until {
-                if now >= until {
-                    rumble(idx, 0, 0);
-                    rumble_until = None;
+            // 按时间顺序执行排队的震动步骤
+            let mut i = 0;
+            while i < rumble_queue.len() {
+                if now >= rumble_queue[i].0 {
+                    let (_, idx, speed) = rumble_queue.remove(i);
+                    rumble(idx, speed, speed);
+                } else {
+                    i += 1;
                 }
             }
 

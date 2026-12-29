@@ -38,6 +38,8 @@ export interface Config {
   gamepad_deadzone: number;
   /** 前台进程命中名单时暂停手柄控制：exe 名或完整路径 */
   gamepad_game_list: string[];
+  /** 配置结构版本，由后端维护，前端原样回传 */
+  schema_version: number;
 }
 
 /** 与 Rust 端 `GamepadStatus` 一一对应 */
@@ -125,7 +127,7 @@ export const DEFAULT_CONFIG: Config = {
   font_size: 14,
   text_color: "#4ade80",
   bg_color: "#000000",
-  bg_opacity: 0.55,
+  bg_opacity: 0.35,
   corner_radius: 8,
   padding: 10,
   align: "center",
@@ -141,6 +143,7 @@ export const DEFAULT_CONFIG: Config = {
   gamepad_sensitivity: 1,
   gamepad_deadzone: 0.15,
   gamepad_game_list: [],
+  schema_version: 1,
 };
 
 const GB = 1024 ** 3;

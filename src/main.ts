@@ -37,6 +37,12 @@ app.innerHTML = `
     <button class="btn" id="btn-update">检查更新</button>
   </section>
 
+  <div class="tabs" role="tablist">
+    <button class="tab active" role="tab" aria-selected="true" data-tab="monitor">悬浮窗监控</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="gamepad">手柄控制鼠标</button>
+  </div>
+
+  <div class="tab-panel" id="tab-monitor" role="tabpanel">
   <section class="card">
     <div class="card-head">
       <h2>悬浮窗</h2>
@@ -97,6 +103,13 @@ app.innerHTML = `
   </section>
 
   <section class="card">
+    <div class="card-head"><h2>系统</h2></div>
+    <label class="check"><input type="checkbox" data-k="autostart" /> 开机自动启动（登录后仅在托盘运行）</label>
+  </section>
+  </div>
+
+  <div class="tab-panel" id="tab-gamepad" role="tabpanel" hidden>
+  <section class="card">
     <div class="card-head">
       <h2>手柄控制鼠标</h2>
       <span class="status-line" id="gamepad-status"></span>
@@ -131,11 +144,7 @@ app.innerHTML = `
     </div>
     <p class="muted">前台切回桌面或普通窗口后自动恢复。托盘右键菜单也可一键开关。</p>
   </section>
-
-  <section class="card">
-    <div class="card-head"><h2>系统</h2></div>
-    <label class="check"><input type="checkbox" data-k="autostart" /> 开机自动启动（登录后仅在托盘运行）</label>
-  </section>
+  </div>
 </main>
 <div id="toast"></div>
 `;
@@ -246,6 +255,18 @@ function syncForm() {
   updatePreview();
   renderGameList();
 }
+
+// ---- Tab 切换：悬浮窗监控 / 手柄控制鼠标 ----
+const tabButtons = Array.from(app.querySelectorAll<HTMLButtonElement>(".tab[data-tab]"));
+function showTab(name: string) {
+  for (const b of tabButtons) {
+    const on = b.dataset.tab === name;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+  }
+  for (const p of app.querySelectorAll<HTMLElement>(".tab-panel")) p.hidden = p.id !== `tab-${name}`;
+}
+tabButtons.forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab!)));
 
 // ---- 手柄 ----
 function renderGamepadStatus(s: GamepadStatus) {

@@ -39,6 +39,8 @@ pub struct Config {
     pub gamepad_deadzone: f64,
     /// 游戏名单：前台进程路径命中其中任一项（exe 名或完整路径）时暂停手柄控制
     pub gamepad_game_list: Vec<String>,
+    /// 配置结构版本：调整过「默认值」且需要迁移旧配置时 +1，见 `Config::migrate`
+    pub schema_version: u32,
 }
 
 pub const KNOWN_ITEMS: [&str; 8] = [
@@ -54,6 +56,9 @@ pub const KNOWN_ITEMS: [&str; 8] = [
 
 /// 当前监控项列表版本：每次增删监控项时 +1，并在 `Config::load` 里给旧配置迁移
 pub const ITEMS_VERSION: u32 = 3;
+
+/// 当前配置结构版本
+pub const SCHEMA_VERSION: u32 = 1;
 
 /// 默认显示项：帧率、显卡占用率、显存、显卡温度
 const DEFAULT_ITEMS: [&str; 4] = ["fps", "gpu", "vram", "gputemp"];
@@ -80,7 +85,7 @@ impl Default for Config {
             font_size: 14,
             text_color: "#4ade80".into(),
             bg_color: "#000000".into(),
-            bg_opacity: 0.55,
+            bg_opacity: 0.35,
             corner_radius: 8,
             padding: 10,
             align: "center".into(),
@@ -96,6 +101,7 @@ impl Default for Config {
             gamepad_sensitivity: 1.0,
             gamepad_deadzone: 0.15,
             gamepad_game_list: Vec::new(),
+            schema_version: SCHEMA_VERSION,
         }
     }
 }
@@ -156,7 +162,20 @@ impl Config {
             .and_then(|s| serde_json::from_str::<Config>(&s).ok())
             .map(Config::sanitized)
             .map(Config::migrate_items)
+            .map(Config::migrate)
             .unwrap_or_default()
+    }
+
+    /// 迁移旧版本配置里的默认值变化：
+    /// - v1：悬浮窗背景默认不透明度从 55% 降到 35%。仍是旧默认值的配置视为用户没改过，跟着降
+    fn migrate(mut self) -> Self {
+        if self.schema_version < 1 {
+            if (self.bg_opacity - 0.55).abs() < 1e-6 {
+                self.bg_opacity = Self::default().bg_opacity;
+            }
+            self.schema_version = SCHEMA_VERSION;
+        }
+        self
     }
 
     /// 给旧版本配置迁移监控项（只做一次，做过后写入 `items_version`）
@@ -302,5 +321,25 @@ mod tests {
         assert_eq!(cfg.gamepad_sensitivity, 1.0);
         assert_eq!(cfg.gamepad_deadzone, 0.5);
         assert_eq!(cfg.gamepad_game_list, vec!["Game.exe", "D:\\G\\a.exe"]);
+    }
+
+    #[test]
+    fn untouched_old_bg_opacity_follows_new_default() {
+        let mut cfg = Config::default();
+        cfg.schema_version = 0;
+        cfg.bg_opacity = 0.55;
+        let cfg = cfg.migrate();
+        assert!((cfg.bg_opacity - 0.35).abs() < 1e-9);
+        assert_eq!(cfg.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn customized_bg_opacity_is_kept() {
+        let mut cfg = Config::default();
+        cfg.schema_version = 0;
+        cfg.bg_opacity = 0.8;
+        let cfg = cfg.migrate();
+        assert!((cfg.bg_opacity - 0.8).abs() < 1e-9);
+        assert_eq!(cfg.schema_version, SCHEMA_VERSION);
     }
 }
