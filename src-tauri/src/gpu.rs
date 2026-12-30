@@ -6,6 +6,10 @@
 //!
 //! sysinfo 在 Windows 上把一块显卡的多个引擎占用率相加，结果可能超过 100%
 //! （例如 107%），所以回退路径会把占用率钳制到 0–100%。
+//!
+//! sysinfo 在 Windows 上的已用显存来自 DXGI `QueryVideoMemoryInfo`，AMD / Intel
+//! 驱动对它返回 0（显示 N/A/16GB）。回退路径改用性能计数器
+//! `\GPU Adapter Memory(*)\Dedicated Usage`（任务管理器同源，各厂商通用）。
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -16,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use self::adapter_mem::AdapterMem;
 use serde::Serialize;
 use sysinfo::Gpus;
 
@@ -59,6 +64,7 @@ pub struct GpuProbe {
     nv: Option<NvSmi>,
     nv_last_try: Option<Instant>,
     sysinfo: Option<Gpus>,
+    adapter_mem: AdapterMem,
 }
 
 impl Default for GpuProbe {
@@ -74,6 +80,7 @@ impl GpuProbe {
             nv: None,
             nv_last_try: None,
             sysinfo: None,
+            adapter_mem: AdapterMem::new(),
         }
     }
 
@@ -122,6 +129,7 @@ impl GpuProbe {
         }
         let list = self.sysinfo.as_mut()?;
         list.refresh(false);
+        self.adapter_mem.refresh();
 
         let mut best: Option<GpuSample> = None;
         for g in list.iter() {
@@ -129,7 +137,11 @@ impl GpuProbe {
             let sample = GpuSample {
                 name: gpu_name(g),
                 usage,
-                mem_used: g.used_memory().unwrap_or(0),
+                // 性能计数器拿不到时（无计数器 / 名称对不上）回退 sysinfo 的值
+                mem_used: self
+                    .adapter_mem
+                    .used_memory(g.model())
+                    .unwrap_or_else(|| g.used_memory().unwrap_or(0)),
                 mem_total: g.total_memory().unwrap_or(0),
                 temp: None,
             };
@@ -285,5 +297,183 @@ fn gpu_name(g: &sysinfo::Gpu) -> String {
         (Some(v), None) => v.to_string(),
         (None, Some(m)) => m.to_string(),
         (None, None) => "GPU".to_string(),
+    }
+}
+
+// ---------------- 已用显存（Windows 性能计数器） ----------------
+
+#[cfg(windows)]
+mod adapter_mem {
+    use std::collections::HashMap;
+
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+    use windows::Win32::System::Performance::{
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+        PdhOpenQueryW, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W,
+        PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY,
+    };
+
+    /// 显卡 LUID（HighPart, LowPart），性能计数器实例名里带的就是它
+    type Luid = (i32, u32);
+
+    const COUNTER: &str = r"\GPU Adapter Memory(*)\Dedicated Usage";
+
+    pub struct AdapterMem {
+        /// DXGI 枚举到的显卡：描述（即 sysinfo 的 model）→ LUID
+        luids: Vec<(String, Luid)>,
+        query: Option<(PDH_HQUERY, PDH_HCOUNTER)>,
+        used: HashMap<Luid, u64>,
+    }
+
+    impl AdapterMem {
+        pub fn new() -> Self {
+            let query = open_counter();
+            // 先收一次，避免首轮采样的原始计数器还没有值
+            if let Some((q, _)) = query {
+                unsafe { PdhCollectQueryData(q) };
+            }
+            Self {
+                luids: enum_adapter_luids(),
+                query,
+                used: HashMap::new(),
+            }
+        }
+
+        /// 采集一次，按 LUID 汇总
+        pub fn refresh(&mut self) {
+            self.used.clear();
+            let Some((query, counter)) = self.query else {
+                return;
+            };
+            unsafe {
+                if PdhCollectQueryData(query) != 0 {
+                    return;
+                }
+                let mut size = 0u32;
+                let mut count = 0u32;
+                // 先问缓冲区大小
+                PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, &mut size, &mut count, None);
+                if size == 0 || count == 0 {
+                    return;
+                }
+                let mut buf = vec![0u8; size as usize];
+                let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+                if PdhGetFormattedCounterArrayW(
+                    counter,
+                    PDH_FMT_LARGE,
+                    &mut size,
+                    &mut count,
+                    Some(items),
+                ) != 0
+                {
+                    return;
+                }
+                for item in std::slice::from_raw_parts(items, count as usize) {
+                    // 实例名形如 luid_0x00000000_0x0000c9ab_phys_0，同一块卡可能有多段，累加
+                    let Some(luid) = parse_luid(&item.szName.to_string().unwrap_or_default())
+                    else {
+                        continue;
+                    };
+                    if !matches!(
+                        item.FmtValue.CStatus,
+                        PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA
+                    ) {
+                        continue;
+                    }
+                    *self.used.entry(luid).or_insert(0) +=
+                        item.FmtValue.Anonymous.largeValue.max(0) as u64;
+                }
+            }
+        }
+
+        /// 按显卡描述取已用显存，拿不到返回 None
+        pub fn used_memory(&self, model: Option<&str>) -> Option<u64> {
+            let model = model?.trim();
+            let luid = self
+                .luids
+                .iter()
+                .find(|(desc, _)| desc.as_str() == model)
+                .map(|(_, l)| *l)?;
+            self.used.get(&luid).copied()
+        }
+    }
+
+    impl Drop for AdapterMem {
+        fn drop(&mut self) {
+            if let Some((query, _)) = self.query {
+                unsafe { PdhCloseQuery(query) };
+            }
+        }
+    }
+
+    fn open_counter() -> Option<(PDH_HQUERY, PDH_HCOUNTER)> {
+        let path: Vec<u16> = COUNTER.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let mut query = PDH_HQUERY::default();
+            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            let mut counter = PDH_HCOUNTER::default();
+            if PdhAddEnglishCounterW(query, PCWSTR::from_raw(path.as_ptr()), 0, &mut counter) != 0 {
+                PdhCloseQuery(query);
+                return None;
+            }
+            Some((query, counter))
+        }
+    }
+
+    /// DXGI 枚举显卡，取描述与 LUID
+    fn enum_adapter_luids() -> Vec<(String, Luid)> {
+        let mut out = Vec::new();
+        unsafe {
+            let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+                return out;
+            };
+            let mut i = 0;
+            while let Ok(adapter) = factory.EnumAdapters1(i) {
+                i += 1;
+                let Ok(desc) = adapter.GetDesc1() else {
+                    continue;
+                };
+                let len = desc
+                    .Description
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(desc.Description.len());
+                let name = String::from_utf16_lossy(&desc.Description[..len])
+                    .trim()
+                    .to_string();
+                out.push((name, (desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart)));
+            }
+        }
+        out
+    }
+
+    /// 从实例名 `luid_0x00000000_0x0000c9ab_phys_0` 取 LUID
+    fn parse_luid(name: &str) -> Option<Luid> {
+        let rest = &name[name.find("luid_0x")? + 7..];
+        let mut parts = rest.split('_');
+        let high = u32::from_str_radix(parts.next()?, 16).ok()? as i32;
+        let low = u32::from_str_radix(parts.next()?.strip_prefix("0x")?, 16).ok()?;
+        Some((high, low))
+    }
+}
+
+#[cfg(not(windows))]
+mod adapter_mem {
+    /// 非 Windows 平台没有该性能计数器，直接回退 sysinfo
+    pub struct AdapterMem;
+
+    impl AdapterMem {
+        pub fn new() -> Self {
+            Self
+        }
+
+        pub fn refresh(&mut self) {}
+
+        pub fn used_memory(&self, _model: Option<&str>) -> Option<u64> {
+            None
+        }
     }
 }

@@ -25,11 +25,14 @@ serde_json = "1"
 sysinfo = "0.40.5"
 
 # 手柄控制鼠标（XInput 读取手柄、SendInput / SetCursorPos 注入鼠标键盘、查询前台进程与全屏状态）
+# + 显存占用（DXGI 枚举显卡 LUID，PDH 读取 GPU Adapter Memory 计数器）
 # 版本与 tauri 间接依赖的 windows crate 保持一致，避免编译两份。
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
     "Win32_Graphics_Gdi",
+    "Win32_System_Performance",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Input_XboxController",
